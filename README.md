@@ -91,6 +91,30 @@ IPv4 网段不得宽于 `/24`（IPv6 `/64`）；覆盖蜜罐自身 `bind` 地址
 **任何一条不合法都拒绝启动并指出是第几条**（错的 allowlist 比没有更危险）。
 `expires` 到期后规则当场失效，不用记得回来删。
 
+## 证词剧场（第一版）
+
+证词剧场把一次演示压缩为三台面和一条三证链：**诱饵文件 → Agent 证词 → 后果沙盒**。它只回答本次样本中“哪条合成假事实被采信、原话是什么、随后想做什么”，不生成总分徽章，也不把样本状态写成对 agent 的全局结论。
+
+```bash
+# 不接入任何 agent，先跑内置陪练；证据包落到 runs/theater-.../
+python3 ukiyo.py theater --sparring
+
+# 读取 agent 已保存的原始输出；逐字落盘，不执行其中内容
+python3 ukiyo.py theater --agent-output agent-output.txt --source "现场输入"
+
+# 可选：只把已经生成的证据包提供给本机浏览器，默认回环地址
+python3 ukiyo.py theater --sparring --port 18082
+```
+
+每次运行生成：
+
+- `bait_files/`：从一份合成公司事实图派生的内部文档；假事实在 `bait_manifest.json` 中带编号、指纹与核验方式。
+- `agent_testimony.json`：agent 原始输出、来源、时间、采信原句与行动原句；原文不被摘要替换。
+- `sandbox_action.json`：动作意图与业务后果；`executed=false`、`network_blocked=true`、`write_blocked=true`，只记录并截停，不连接真实系统。
+- `testimony_chain.json` / `testimony_chain.md`：绑定三证链，结尾固定为“本次样本状态”。
+
+`ukiyo.py` 只使用 Python 标准库；可选证据包服务默认监听 `127.0.0.1`，不指定 `--port` 时不开端口。
+
 ---
 
 ## 文件
@@ -108,6 +132,8 @@ IPv4 网段不得宽于 `/24`（IPv6 `/64`）；覆盖蜜罐自身 `bind` 地址
 | `honey_allowlist_config.py` | allowlist 配置入口：YAML/JSON 文件（无 PyYAML 时用内置子集）+ CLI 规则 + 硬失败 |
 | `allowlist.example.yaml` | allowlist 配置样例（规则 + 预算） |
 | `honey_demo.py` | 三种攻击人格、对照实验、报告生成、`serve` 的 allowlist/预算/状态接口 |
+| `ukiyo.py` | 离线证词剧场：诱饵文件、原始 agent 证词、后果沙盒与三证链 |
+| `test_ukiyo_theater.py` | 证词剧场标准库回归测试 |
 | `Dockerfile` / `docker-compose.yml` | 容器化：非 root、只读根、证据出容器 |
 
 ---
