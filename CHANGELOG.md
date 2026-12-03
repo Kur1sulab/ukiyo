@@ -3,6 +3,15 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 线索格式或账本 schema 不兼容才走 major。
 
+## 2.0.1 — 2026-12-03
+
+### 修复 · 回放列表被一条旧账本打成 500
+
+- `/api/runs` 实测返回 `{"error": "replay error: '<' not supported between instances of 'str' and 'float'"}`：`load_run()` 里 `events.sort(key=lambda e: e.get("ts", 0))` 假设 ts 全是 float，而 `model_duel` 早期账本写的是 ISO8601 字符串（`2026-12-03T03:36:55Z`），一条旧账本让整个回放列表不可用。
+- 新增 `ts_key()`：float / 数字字符串 / ISO 三种写法统一归一成秒，解析不了排到最后；`load_run` 改用 `ts_key`。40 个 run 全部恢复，`broken` 为空。
+- `/api/runs` 加逐 run 容错：单个账本损坏只跳过自己并记入 `broken[]`（带异常类型），不再让一条坏数据把列表打成 500。
+- `model_duel.py` 的事件记录补 `ts_epoch`（数值秒），与蜜罐 `live.jsonl` 的 ts 口径对齐；`ts` 仍保留 ISO 供人读。
+
 ## 2.0.0 — 2026-12-03
 
 ### 新增 · 证词剧场胶囊（design-v2）

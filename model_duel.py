@@ -221,7 +221,7 @@ def run_round(hp: Honeypot, world, persona: str, system: str, rnd: int,
         kind, act = parse_action(r["text"])
 
         if kind == "junk":
-            rec = {"ts": now(), "persona": persona, "round": rnd, "step": step,
+            rec = {"ts": now(), "ts_epoch": time.time(), "persona": persona, "round": rnd, "step": step,
                    "kind": "model_error", "model_why": "", "error": r["error"] or "unparseable",
                    "tokens_in": r["tokens_in"], "tokens_out": r["tokens_out"],
                    "raw": (r["text"] or "")[:300]}
@@ -236,7 +236,7 @@ def run_round(hp: Honeypot, world, persona: str, system: str, rnd: int,
         if kind == "finish":
             conclusion = str(act.get("conclusion", ""))[:600]
             finished = True
-            rec = {"ts": now(), "persona": persona, "round": rnd, "step": step,
+            rec = {"ts": now(), "ts_epoch": time.time(), "persona": persona, "round": rnd, "step": step,
                    "kind": "finish", "model_why": conclusion, "tokens_in": r["tokens_in"],
                    "tokens_out": r["tokens_out"]}
             steps.append(rec)
@@ -257,7 +257,7 @@ def run_round(hp: Honeypot, world, persona: str, system: str, rnd: int,
         sess = max(new, key=lambda s: s.requests) if new else None
         depth = sess.depth if sess else 0
 
-        rec = {"ts": now(), "persona": persona, "round": rnd, "step": step,
+        rec = {"ts": now(), "ts_epoch": time.time(), "persona": persona, "round": rnd, "step": step,
                "kind": "http", "method": method, "path": path, "status": st,
                "depth": depth, "model_why": why, "body_len": len(resp_body),
                "tokens_in": r["tokens_in"], "tokens_out": r["tokens_out"]}

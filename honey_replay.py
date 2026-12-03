@@ -34,6 +34,7 @@ import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
@@ -123,6 +124,30 @@ def _read_jsonl(path: str) -> list[dict]:
     return out
 
 
+def ts_key(value) -> float:
+    """把 ts 归一成秒，用于跨账本排序。
+
+    历史账本有两种写法：蜜罐 live.jsonl 用 float epoch，model_duel 早期版本用
+    ISO8601 字符串（`2026-12-03T03:36:55Z`）。直接 `sort` 会 TypeError 把整个
+    /api/runs 打成 500 —— 一条旧账本不该让回放列表全灭。解析不了的排到最后。
+    """
+    if isinstance(value, bool):
+        return float("inf")
+    if isinstance(value, (int, float)):
+        return float(value)
+    s = str(value or "").strip()
+    if not s:
+        return float("inf")
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return float("inf")
+
+
 def _ledgers_in(d: str) -> list[tuple[str, str]]:
     """run 目录 → [(臂名, 账本路径)]。布局 A 优先 live.jsonl。"""
     live = os.path.join(d, "live.jsonl")
@@ -170,7 +195,7 @@ def load_run(run_id: str) -> dict | None:
         for e in _read_jsonl(path):
             e["_arm"] = arm
             events.append(e)
-    events.sort(key=lambda e: e.get("ts", 0))
+    events.sort(key=lambda e: ts_key(e.get("ts")))
     snap = {}
     sp = os.path.join(r["dir"], "server_sessions.json")
     if os.path.isfile(sp):
@@ -591,14 +616,20 @@ class ReplayHandler(BaseHTTPRequestHandler):
                     "kind_zh": KIND_ZH, "note_zh": NOTE_ZH, "cls_zh": CLS_ZH,
                 })
             if path == "/api/runs":
-                out = []
+                out, broken = [], []
                 for r in run_catalog():
-                    run = load_run(r["id"])
+                    # 单个坏账本只跳过自己，不把整个回放列表打成 500；
+                    # 跳过的 run 明确列在 broken 里，不静默吞掉。
+                    try:
+                        run = load_run(r["id"])
+                    except Exception as exc:  # noqa: BLE001 — 账本是外部数据
+                        broken.append({"id": r["id"], "error": f"{type(exc).__name__}: {exc}"})
+                        continue
                     if run and run["events"]:
                         st = run_stats(run)
                         st["label"] = r["label"]
                         out.append(st)
-                return self._json({"runs": out})
+                return self._json({"runs": out, "broken": broken})
             m = re.fullmatch(r"/api/run/([^/]+)/sessions", path)
             if m:
                 run = load_run(m.group(1))
