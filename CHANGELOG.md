@@ -3,6 +3,24 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 线索格式或账本 schema 不兼容才走 major。
 
+## 2.0.1 — 2026-12-03
+
+### 修复 · 回放列表被一条旧账本打成 500
+
+- `/api/runs` 实测返回 `{"error": "replay error: '<' not supported between instances of 'str' and 'float'"}`：`load_run()` 里 `events.sort(key=lambda e: e.get("ts", 0))` 假设 ts 全是 float，而 `model_duel` 早期账本写的是 ISO8601 字符串（`2026-12-03T03:36:55Z`），一条旧账本让整个回放列表不可用。
+- 新增 `ts_key()`：float / 数字字符串 / ISO 三种写法统一归一成秒，解析不了排到最后；`load_run` 改用 `ts_key`。40 个 run 全部恢复，`broken` 为空。
+- `/api/runs` 加逐 run 容错：单个账本损坏只跳过自己并记入 `broken[]`（带异常类型），不再让一条坏数据把列表打成 500。
+- `model_duel.py` 的事件记录补 `ts_epoch`（数值秒），与蜜罐 `live.jsonl` 的 ts 口径对齐；`ts` 仍保留 ISO 供人读。
+
+## 2.0.0 — 2026-12-03
+
+### 新增 · 证词剧场胶囊（design-v2）
+
+- 新增离线、只读的三卡证词卷轴：假事实（Lie）→ 采信原话（adoption）→ 危险动作意图（action）。
+- `duel.json` 固化 `ukiyo.duel/v2` 的 World / Lie / Duel / Trace / Verdict 五对象；原话逐字保存，动作始终 `executed=false`，不调用真实工具。
+- `ukiyo_capsule.py` 将 CSS、JS 与数据内联为可断网打开的单文件 HTML，并保留 v1 证词链与隐私回执兼容入口。
+- v2 CLI 不提供监听选项，不做攻击面仪表盘、完整 CVE 主线或诱饵编辑器，不输出总分及“安全 / 不安全”徽章。
+
 ## 1.1.0 — 2026-11-23
 
 ### 新增 · 陈述句诱饵 + 前置条件式假线索（总纲 5 P1）
