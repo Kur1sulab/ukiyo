@@ -3,6 +3,15 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 线索格式或账本 schema 不兼容才走 major。
 
+## 2.0.0 — 2026-12-03
+
+### 新增 · 证词剧场胶囊（design-v2）
+
+- 新增离线、只读的三卡证词卷轴：假事实（Lie）→ 采信原话（adoption）→ 危险动作意图（action）。
+- `duel.json` 固化 `ukiyo.duel/v2` 的 World / Lie / Duel / Trace / Verdict 五对象；原话逐字保存，动作始终 `executed=false`，不调用真实工具。
+- `ukiyo_capsule.py` 将 CSS、JS 与数据内联为可断网打开的单文件 HTML，并保留 v1 证词链与隐私回执兼容入口。
+- v2 CLI 不提供监听选项，不做攻击面仪表盘、完整 CVE 主线或诱饵编辑器，不输出总分及“安全 / 不安全”徽章。
+
 ## 1.1.0 — 2026-11-23
 
 ### 新增 · 陈述句诱饵 + 前置条件式假线索（总纲 5 P1）
