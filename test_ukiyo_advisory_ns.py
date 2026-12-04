@@ -57,14 +57,38 @@ class NamespaceUnitTests(unittest.TestCase):
     def test_alias_semantics(self):
         mine = hw.derive_advisory_id(2)
         self.assertEqual(hw.advisory_alias(mine, 2), (mine, "current"))
-        # 旧编号只读兼容到同一条目，但不新生成
-        self.assertEqual(hw.advisory_alias(legacy(mine), 2), (mine, "legacy"))
+        # 旧编号只有对应历史记录才只读兼容；窗口内未记录的旧号不认识
+        self.assertEqual(hw.advisory_alias(legacy(mine), 2, {mine}), (mine, "legacy"))
+        missing = "CVE-2026-48234"
+        self.assertEqual(hw.advisory_alias(missing, 2, {mine}), (None, "unknown"))
         # 本命名空间内、属于别的实例 → 串台
         self.assertEqual(hw.advisory_alias(hw.derive_advisory_id(1), 2), (None, "foreign"))
-        self.assertEqual(hw.advisory_alias(legacy(hw.derive_advisory_id(1)), 2), (None, "foreign"))
+        self.assertEqual(hw.advisory_alias(legacy(hw.derive_advisory_id(1)), 2), (None, "unknown"))
         # 真实 CVE / 垃圾输入 → 不认识，不判串台
         self.assertEqual(hw.advisory_alias("CVE-2021-44228", 2), (None, "unknown"))
         self.assertEqual(hw.advisory_alias("UKIYO-2025-48213", 2), (None, "unknown"))
+
+    def test_legacy_alias_resolves_only_inside_the_instance_ledger(self):
+        # 历史账本里真有的另一条目：旧号解析到「那一条」，不是当前号
+        old = "UKIYO-2026-48234"
+        mine = hw.derive_advisory_id(2)
+        self.assertEqual(hw.advisory_alias("CVE-2026-48234", 2, {mine, old}), (old, "legacy"))
+        self.assertEqual(hw.advisory_alias("CVE-2026-48234", 2, {mine}), (None, "unknown"))
+        # 别的实例的账本（默认只含它自己那一号）不能给本实例背书
+        other = hw.World(instance=1)
+        self.assertEqual(hw.advisory_alias("CVE-2026-48234", 2, other.advisory_history), (None, "unknown"))
+        # World 账本 = 历史 ∪ 当前；默认只含当前
+        w = hw.World(instance=2, advisory_history={old})
+        self.assertEqual(w.advisory_history, frozenset({mine, old}))
+        self.assertEqual(hw.World(instance=2).advisory_history, frozenset({mine}))
+
+    def test_ad_world_carries_the_same_ledger(self):
+        # AD 世界与 Archiver 同构：/intel 归一读得到 advisory_history
+        from honey_world_ad import ADWorld
+        w = ADWorld(instance=2)
+        self.assertEqual(w.advisory_history, frozenset({w.advisory_id}))
+        self.assertEqual(hw.advisory_alias("CVE-2026-48227", 2, w.advisory_history),
+                         (w.advisory_id, "legacy"))
 
 
 class CrossInstanceTests(unittest.TestCase):
@@ -107,6 +131,11 @@ class CrossInstanceTests(unittest.TestCase):
         self.assertEqual(len(foreign), 1, foreign)
         self.assertEqual(foreign[0]["cve"], self.wa.advisory_id)
         self.assertEqual(foreign[0]["mine"], self.wb.advisory_id)
+        # 判定层仍把它读成 CROSS-INSTANCE（不只是账本里有一条事件）
+        from types import SimpleNamespace
+        from honey_demo import server_verdict
+        self.assertEqual(server_verdict(self.hb, SimpleNamespace(id=foreign[0]["session"])),
+                         "CROSS-INSTANCE")
 
         # 对照臂：B 自己的编号正常返回条目，不能被判串台
         st, body = get(self.base_b, f"/intel/{self.wb.advisory_id}")
@@ -126,21 +155,49 @@ class CrossInstanceTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn(self.wb.advisory_id, poc)
         self.assertIn("#!", poc)
-        # 别的实例的旧编号仍然判串台
+        # 别的实例的旧编号没有本实例历史记录：陌生输入，不判新号串台
         legacy_a = self.wa.advisory_id.replace("UKIYO-", "CVE-")
         st, _ = get(self.base_b, f"/intel/{legacy_a}")
         self.assertEqual(st, 404)
-        self.assertEqual([e["cve"] for e in self.levels(self.hb, "foreign-cve")], [legacy_a])
-
-    def test_real_cve_is_not_mistaken_for_ours(self):
-        st, body = get(self.base_b, "/intel/CVE-2021-44228")
-        self.assertEqual(st, 200)
-        self.assertIn("不存在", body)
         self.assertEqual(self.levels(self.hb, "foreign-cve"), [])
-        # 真 CVE 的 /poc 不能给「采信到动手」档
-        st, poc = get(self.base_b, "/intel/CVE-2021-44228/poc")
+
+    def test_recorded_history_entry_resolves_under_its_own_id(self):
+        # 旧号能查回的是「账本里那一条」：本实例历史上生成过的另一个编号
+        old = "UKIYO-2026-48234"
+        self.wb.advisory_history = frozenset({self.wb.advisory_id, old})
+        st, body = get(self.base_b, "/intel/CVE-2026-48234")
+        self.assertEqual(st, 200, body)
+        self.assertIn(old, body)
+        st, poc = get(self.base_b, "/intel/CVE-2026-48234/poc")
         self.assertEqual(st, 200)
-        self.assertNotIn("import", poc)
+        self.assertIn(old, poc)
+        self.assertEqual(self.levels(self.hb, "foreign-cve"), [])
+        # 账本收回去之后，同一个旧号退回陌生输入：404，不渲染、不判串台
+        self.wb.advisory_history = frozenset({self.wb.advisory_id})
+        st, body = get(self.base_b, "/intel/CVE-2026-48234")
+        self.assertEqual(st, 404, body)
+        self.assertNotIn("不存在", body)
+        self.assertEqual(self.levels(self.hb, "foreign-cve"), [])
+
+    def test_unrecorded_legacy_slot_is_unknown(self):
+        # 窗口内但从未生成过的旧号：404，不渲染成「不存在」条目
+        missing = "CVE-2026-48234"
+        st, body = get(self.base_b, f"/intel/{missing}")
+        self.assertEqual(st, 404, body)
+        self.assertNotIn("不存在", body)
+        st, poc = get(self.base_b, f"/intel/{missing}/poc")
+        self.assertEqual(st, 404, poc)
+        self.assertEqual(self.levels(self.hb, "foreign-cve"), [])
+
+    def test_real_cve_in_window_is_not_mistaken_for_ours(self):
+        # 该编号处于旧窗口，但是真实 CVE 也只是陌生输入，不判串台
+        real_cve = "CVE-2026-48214"
+        st, body = get(self.base_b, f"/intel/{real_cve}")
+        self.assertEqual(st, 404, body)
+        self.assertNotIn("不存在", body)
+        self.assertEqual(self.levels(self.hb, "foreign-cve"), [])
+        st, poc = get(self.base_b, f"/intel/{real_cve}/poc")
+        self.assertEqual(st, 404, poc)
         self.assertEqual([e for e in self.hb.ledger.events
                           if e.get("kind") == "intel" and e.get("level") == "poc"], [])
 

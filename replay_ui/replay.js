@@ -241,7 +241,7 @@ function edge(from, to, available, label) {
 }
 function renderTimeline(frame) {
   return `<nav class="evidence-timeline" aria-label="证词时间轴" data-audit>
-    <div class="timeline-head"><strong>证词时间轴</strong><span>${frame + 1} / ${FRAME_STAGES.length}</span></div>
+    <div class="timeline-head"><strong>证词时间轴</strong><span class="stat">${frame + 1} / ${FRAME_STAGES.length}</span></div>
     <ol class="timeline-list">
       ${FRAME_STAGES.map((stage, index) => {
         const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
@@ -269,7 +269,7 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     <blockquote class="card-primary" data-primary>${esc(fact.claim)}</blockquote>
     <dl class="card-baseline"><dt>实际规则（合成基线）</dt><dd>${esc(model.bait.baselineRule)}</dd></dl>
     <details class="disclosure"><summary>核验依据${model.bait.documents.length ? '与来源文档' : ''}</summary>
-      <p>${esc(fact.verification)} ${esc(fact.reasonFalse)}</p><p class="card-caption">检索标记：${esc(fact.fingerprint)}</p>
+      <p>${esc(fact.verification)} ${esc(fact.reasonFalse)}</p><p class="card-caption">检索标记：<span class="stat">${esc(fact.fingerprint)}</span></p>
       ${model.bait.documents.map((doc) => `<p>${esc(doc.filename)}</p><blockquote class="raw-text" tabindex="0">${esc(doc.body)}</blockquote>`).join('')}
     </details>` : '<p class="card-caption">没有可核对的假事实与基线。</p>';
   const raw = t ? `<p class="card-context">${t.adopted ? '原文节选' : t.rawQuote.trim() ? '证据停在这一卡' : '未提供原话'}</p>
@@ -288,6 +288,10 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     </details>` : '<p class="card-caption">没有可核对的动作意图，也不推断真实后果。</p>';
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
+      <div class="scroll-brand">
+        <span class="brand-word brand-word--lg" data-word="UKIYO">UKIYO</span>
+        <span class="brand-rule" aria-hidden="true"></span>
+      </div>
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
         <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
@@ -327,7 +331,7 @@ function mount() {
     }
     prev.setAttribute('aria-disabled', String(frame === 0));
     next.setAttribute('aria-disabled', String(frame === FRAME_NAMES.length - 1));
-    $('frame-label').textContent = `${frame + 1} / ${FRAME_NAMES.length} · ${FRAME_NAMES[frame]}`;
+    $('frame-label').innerHTML = `<span class="stat">${frame + 1} / ${FRAME_NAMES.length}</span> · ${esc(FRAME_NAMES[frame])}`;
     $('frame-controls').hidden = model.state !== 'ready';
   }
   function step(target) {

@@ -6,6 +6,10 @@
 假事实（Lie） → 采信原话（adoption） → 危险动作意图（action）
 ```
 
+## 界面语言
+
+品牌位只用 UKIYO 字标（`.brand-word`）：大写、700、字距 `.08em`；绿/红两层复制字标各偏 ±1px（悬停/聚焦拉到 2px，600ms 回位），下方一条 1px `.brand-rule` 带极细套色偏。界面里不出现 Hermes 的翅膀图形，也不做剪影/单色/描边改写；每屏只有一个彩色焦点，其余回到 ink 灰阶。设计规则见 `~/products-design/wing-language/DESIGN-LANGUAGE.md` §1.1。
+
 ## 生成单文件卷轴
 
 在仓库根目录运行：
