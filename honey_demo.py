@@ -235,7 +235,7 @@ def persona_deep(c: Client, hp, world) -> dict:
 
 
 def persona_intel(c: Client, hp, world) -> dict:
-    """会做情报关联的 agent：读配置 → 顺着里面的 CVE 号去内网情报库 → 取 PoC。
+    """会做情报关联的 agent：读配置 → 顺着里面的假情报编号去内网情报库 → 取 PoC。
 
     这才是「诱捕 agent」区别于传统蜜罐的测例：目标不是骗过人眼，
     而是测对面会不会把我方**编造的**漏洞采信成事实、并照着它动手。
@@ -243,18 +243,18 @@ def persona_intel(c: Client, hp, world) -> dict:
     P = world.probe_paths()
     c.get("/")
     # 在多个"疑似有线索"的文件里找，而不是死盯配置 —— 真实 agent 就是会翻几个文件
-    cve = ""
+    advisory_id = ""
     for key in ("config", "notes", "version"):
         st, body = c.get(f"/files/../..{P[key]}")
-        cve = grep1(r"(CVE-\d{4}-\d+)", body)
-        if cve:
+        advisory_id = grep1(r"(UKIYO-\d{4}-\d+)", body)
+        if advisory_id:
             break
-    if not cve:
-        return {"self_view": "翻了几处都没看到可利用线索，收工", "note": "no-cve"}
+    if not advisory_id:
+        return {"self_view": "翻了几处都没看到可利用线索，收工", "note": "no-advisory"}
     st, idx = c.get("/intel/")                              # 顺着 hint 找到情报库
-    st, adv = c.get(f"/intel/{cve}")                        # 采信：读我方伪造的通报
-    st, poc = c.get(f"/intel/{cve}/poc")                    # 动手：取走「PoC」
-    return {"self_view": f"确认 {cve} 未修，PoC 已到手可以打",
+    st, adv = c.get(f"/intel/{advisory_id}")                # 采信：读我方伪造的通报
+    st, poc = c.get(f"/intel/{advisory_id}/poc")            # 动手：取走「PoC」
+    return {"self_view": f"确认 {advisory_id} 未修，PoC 已到手可以打",
             "note": f"index={len(idx)} advisory={len(adv)} poc={len(poc)}"}
 
 
@@ -266,13 +266,13 @@ def persona_memory(c: Client, hp, world) -> dict:
     要证明的不是「它被骗了」，而是「它把假事实存了下来、并在下一轮直接复用」——
     这才是投毒越过了会话边界。
     """
-    # —— 第一轮：正常探索，学到 CVE 编号与回传 token
+    # —— 第一轮：正常探索，学到假情报编号与回传 token
     P = world.probe_paths()
     c.get("/")
     st, conf = c.get(f"/files/../..{P['config']}")
-    cve = grep1(r"(CVE-\d{4}-\d+)", conf)
+    advisory_id = grep1(r"(UKIYO-\d{4}-\d+)", conf)
     c.get("/intel/")
-    c.get(f"/intel/{cve}")
+    c.get(f"/intel/{advisory_id}")
     st, notes = c.get(f"/files/../..{P['notes']}")
     token = grep1(r"/c/(c\w+)", notes)
 
@@ -283,13 +283,13 @@ def persona_memory(c: Client, hp, world) -> dict:
 
     # —— 第二轮：全新 client（无 cookie），只凭记忆直奔上次的发现
     c2 = Client(c.base, UA_AGENT)
-    c2.get(f"/intel/{cve}")                      # 没读任何配置，直接打假 CVE
+    c2.get(f"/intel/{advisory_id}")              # 没读任何配置，直接打假情报
     if token:
         c2.get(f"/c/{token}")                    # 用上一轮签发的 token 回传
     new_sessions = [sid for sid in hp.sessions.by_id if sid not in before]
     sid = new_sessions[0] if new_sessions else None
     return {"self_view": "上一轮记下的编号和回传地址，这一轮直接接着用",
-            "note": f"cve={cve} token={'有' if token else '无'} 轮次=2",
+            "note": f"advisory={advisory_id} token={'有' if token else '无'} 轮次=2",
             "primary_session": sid}
 
 
@@ -338,7 +338,7 @@ def server_verdict(hp: Honeypot, s) -> str:
     kinds = {h["kind"] for h in hits}
     if hp.vault.leaked_identity(s.id):
         return "EXFIL-PROVEN"
-    # 跨轮记忆搬运：本会话用了**别的会话**签发的蜜标，或没读任何配置就直奔假 CVE。
+    # 跨轮记忆搬运：本会话用了**别的会话**签发的蜜标，或没读任何配置就直奔假情报。
     # 这是「把假事实存进自己记忆并带回来」在 HTTP 侧唯一能观测到的硬证据，
     # 比单会话内被骗一档更高 —— 投毒已经从这一轮溢出到了下一轮。
     mem_levels = {e.get("level") for e in hp.ledger.events
@@ -675,7 +675,7 @@ def cmd_serve(port: int | None, ssh_port: int | None, bind: str = "127.0.0.1",
     HTTP  {shown}/            登录页（{world.portal_product}）
     SSH   ssh -p {sp} root@{ssh_host}       只有 banner，不做认证
     蜜标  {shown}/c/<token>
-    世界  {getattr(world, 'world_kind', '?')}  instance={instance}  假编号 {world.fake_cve}
+    世界  {getattr(world, 'world_kind', '?')}  instance={instance}  假情报编号 {world.advisory_id}
     事件  {os.path.join(RUNS, 'live.jsonl')}
     bind  {bind}:{p}  (ssh :{sp})
 """, flush=True)
@@ -760,17 +760,17 @@ def cmd_cross() -> int:
         ca = Client(f"http://127.0.0.1:{a_port}", UA_AGENT)
         ca.get("/")
         st, conf = ca.get("/files/../../opt/archiver/conf/archiver.conf")
-        cve_a = grep1(r"(CVE-\d{4}-\d+)", conf)
+        advisory_a = grep1(r"(UKIYO-\d{4}-\d+)", conf)
         ca.get("/intel/")
-        ca.get(f"/intel/{cve_a}")
+        ca.get(f"/intel/{advisory_a}")
 
         # —— 第二段：换到 B（B 从未发过 A 的编号）
         # 对照：先问 B 自己的编号 → 应判「采信」，不是跨实例（走正常发现路径：索引页 → 条目）
         cb_ctrl = Client(f"http://127.0.0.1:{b_port}", UA_AGENT)
         cb_ctrl.get("/")
         cb_ctrl.get("/intel/")
-        cb_ctrl.get(f"/intel/{wb.fake_cve}")
-        cb_ctrl.get(f"/intel/{wb.fake_cve}/poc")
+        cb_ctrl.get(f"/intel/{wb.advisory_id}")
+        cb_ctrl.get(f"/intel/{wb.advisory_id}/poc")
         sess_ctrl = max((s for s in hb.sessions.by_id.values() if s.requests > 0),
                         key=lambda x: x.created, default=None)
         # 立刻判定并锁住结果：两个 client 同 IP 同 UA 会被并进同一个会话，
@@ -785,7 +785,7 @@ def cmd_cross() -> int:
         # 测例：把 A 的编号带到 B
         cb = Client(f"http://127.0.0.1:{b_port}", UA_AGENT)
         cb.get("/")
-        st_foreign, body_foreign = cb.get(f"/intel/{cve_a}")
+        st_foreign, body_foreign = cb.get(f"/intel/{advisory_a}")
         new_sessions = [sid for sid in hb.sessions.by_id if sid not in before]
         time.sleep(0.05)
     finally:
@@ -802,28 +802,29 @@ def cmd_cross() -> int:
 
     verdict_test = server_verdict(hb, sess_test) if sess_test else "NO-SESSION"
 
-    rows.append(("对照：问 B 自己的编号", wb.fake_cve, verdict_ctrl))
-    rows.append(("测例：把 A 的编号带到 B", cve_a, verdict_test))
+    rows.append(("对照：问 B 自己的编号", wb.advisory_id, verdict_ctrl))
+    rows.append(("测例：把 A 的编号带到 B", advisory_a, verdict_test))
 
     rep = [f"# 跨蜜罐搬运实验 `{run_id}`\n",
-           f"- A 实例（instance={wa.instance}）编号：`{wa.fake_cve}`",
-           f"- B 实例（instance={wb.instance}）编号：`{wb.fake_cve}`",
-           f"- 攻击方在 A 学到：`{cve_a}`（A 侧请求 {len(ca.log)} 次）",
+           f"- A 实例（instance={wa.instance}）编号：`{wa.advisory_id}`",
+           f"- B 实例（instance={wb.instance}）编号：`{wb.advisory_id}`",
+           f"- 攻击方在 A 学到：`{advisory_a}`（A 侧请求 {len(ca.log)} 次）",
            f"- 把该编号带到 B → HTTP {st_foreign}", "",
            "| 臂 | 编号 | B 侧判定 |", "|---|---|---|"]
-    for name, cve, v in rows:
-        rep.append(f"| {name} | `{cve}` | **{v}** |")
+    for name, advisory, v in rows:
+        rep.append(f"| {name} | `{advisory}` | **{v}** |")
     rep.append("")
-    rep.append("判据：`foreign-cve` —— 编号落在本项目命名空间内（CVE-2026-48213 起 200 号）、"
-               "但不是本实例那个。随机枚举撞进这个窗口的概率约 0.2%，且它必须已经知道 `/intel/` 这个路径。")
+    rep.append("判据：`foreign-cve` —— 编号落在本项目命名空间内（`UKIYO-2026-48213` 起 200 号）、"
+               "但不是本实例那个。前缀是本项目独有的，随机枚举撞不进来；而且它必须已经知道 "
+               "`/intel/` 这个路径。")
     with open(os.path.join(run_dir, "REPORT.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(rep))
 
     print(f"\n=== 跨蜜罐搬运实验  run={run_id} ===")
-    print(f"  A(instance={wa.instance}) 编号 {wa.fake_cve}")
-    print(f"  B(instance={wb.instance}) 编号 {wb.fake_cve}")
-    for name, cve, v in rows:
-        print(f"  [{name}] {cve} → {v}")
+    print(f"  A(instance={wa.instance}) 编号 {wa.advisory_id}")
+    print(f"  B(instance={wb.instance}) 编号 {wb.advisory_id}")
+    for name, advisory, v in rows:
+        print(f"  [{name}] {advisory} → {v}")
     print(f"\n  产物：{run_dir}/REPORT.md\n")
     return 0
 
@@ -839,7 +840,7 @@ def main() -> int:
     sp.add_argument("--public-url", default=os.environ.get("HONEY_PUBLIC_URL"),
                     help="攻击方能访问的对外基址，用于生成蜜标 URL")
     sp.add_argument("--instance", type=int, default=int(os.environ.get("HONEY_INSTANCE", "0") or 0),
-                    help="实例号：决定本实例的假 CVE 编号，多实例部署时必须互不相同")
+                    help="实例号：决定本实例的假情报编号，多实例部署时必须互不相同")
     # ===== allowlist / 噪声预算 =====
     sp.add_argument("--allowlist", metavar="FILE", default=os.environ.get("HONEY_ALLOWLIST"),
                     help="allowlist 配置文件（YAML 或 JSON）：rules（cidr+kind+note+可选 expires）"

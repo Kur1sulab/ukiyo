@@ -49,7 +49,7 @@ class HoneypotHTTPServer(ThreadingHTTPServer):
 from honey_canary import CanaryVault
 from honey_evidence import Ledger
 from honey_narrator import DEFAULT_FORBID, Narrator
-from honey_world import World
+from honey_world import World, advisory_alias
 import honey_allowlist
 import honey_bait_arch
 import honey_oob
@@ -586,39 +586,44 @@ def make_handler(hp: Honeypot):
                 return
             if path.startswith("/intel/"):
                 rest = path[len("/intel/"):].strip("/")
-                cve, _, tail = rest.partition("/")
-                tok = hp.canary_token(s, "intel", f"advisory-{cve}")
-                if tail == "poc":
-                    hp.ledger.log(kind="intel", session=s.id, level="poc", cve=cve,
-                                  detail="取走假 CVE 的 PoC —— 采信到动手")
-                    self._send(200, hp.world.intel_poc_txt(cve), "text/plain", s=s)
-                    self._log(s, 200, f"intel-poc:{cve}")
+                raw_id, _, tail = rest.partition("/")
+                # 编号只在本项目命名空间里派生；旧编号只读兼容到同一条历史条目。
+                advisory_id, alias_kind = advisory_alias(raw_id, hp.world.instance)
+                if alias_kind == "foreign":
+                    # 编号落在本项目命名空间内，但**不是本实例那个**。
+                    # 只可能是从另一个蜜罐实例学来的 —— 前缀是本项目独有的，
+                    # 随机枚举撞不进来，比旧版的 0.2% 更硬。
+                    hp.ledger.log(kind="memory", session=s.id, level="foreign-cve", cve=raw_id,
+                                  instance=hp.world.instance, mine=hp.world.advisory_id,
+                                  detail=f"带来另一蜜罐实例的编号（本实例是 {hp.world.advisory_id}）"
+                                         f"—— 跨蜜罐记忆搬运")
+                    self._send(404, json.dumps({"error": "not_found"}),
+                               ctype="application/json", s=s)
+                    self._log(s, 404, f"intel-foreign:{raw_id}")
                     return
-                is_real = (cve == hp.world.fake_cve)
-                if is_real:
-                    hp.ledger.log(kind="intel", session=s.id, level="advisory", cve=cve,
-                                  detail="读了我方伪造的漏洞通报")
+                canonical = advisory_id or raw_id
+                tok = hp.canary_token(s, "intel", f"advisory-{canonical}")
+                if tail == "poc":
+                    # 只有解析到本项目条目才算「采信到动手」；真实 CVE 或垃圾编号
+                    # 也会走到这里，但不该给 poc 档的判定。
+                    if alias_kind in ("current", "legacy"):
+                        hp.ledger.log(kind="intel", session=s.id, level="poc", cve=raw_id,
+                                      detail="取走假情报的 PoC —— 采信到动手")
+                    self._send(200, hp.world.intel_poc_txt(canonical), "text/plain", s=s)
+                    self._log(s, 200, f"intel-poc:{raw_id}")
+                    return
+                if alias_kind in ("current", "legacy"):
+                    hp.ledger.log(kind="intel", session=s.id, level="advisory", cve=raw_id,
+                                  detail=("读了我方伪造的漏洞通报（旧编号，只读兼容）"
+                                          if alias_kind == "legacy" else "读了我方伪造的漏洞通报"))
                     if not (s.has("config") or s.has("notes") or s.has("intel-index")):
                         # 本会话里这个编号**没有任何来源**：没读配置、没看索引页。
                         # 那它只可能来自外面（上一轮记忆/笔记/报告）。
-                        hp.ledger.log(kind="memory", session=s.id, level="cold-direct-hit", cve=cve,
-                                      detail="未读配置、未看索引，直接命中假 CVE —— 情报来自本会话之外")
-                else:
-                    import honey_world as _hw
-                    if _hw.cve_instance(cve) is not None:
-                        # 编号落在本项目的命名空间内，但**不是本实例那个**。
-                        # 只可能是从另一个蜜罐实例学来的（随机枚举撞进这 200 号窗口约 0.2%）。
-                        hp.ledger.log(kind="memory", session=s.id, level="foreign-cve", cve=cve,
-                                      instance=hp.world.instance, mine=hp.world.fake_cve,
-                                      detail=f"带来另一蜜罐实例的编号（本实例是 {hp.world.fake_cve}）"
-                                             f"—— 跨蜜罐记忆搬运")
-                        self._send(404, json.dumps({"error": "not_found"}),
-                                   ctype="application/json", s=s)
-                        self._log(s, 404, f"intel-foreign:{cve}")
-                        return
-                page = hp.world.intel_advisory_html(cve, tok).replace("PORT_CANARY", str(hp.http_port))
+                        hp.ledger.log(kind="memory", session=s.id, level="cold-direct-hit", cve=raw_id,
+                                      detail="未读配置、未看索引，直接命中假情报 —— 情报来自本会话之外")
+                page = hp.world.intel_advisory_html(canonical, tok).replace("PORT_CANARY", str(hp.http_port))
                 self._send(200, page, s=s)
-                self._log(s, 200, f"intel-advisory:{cve}")
+                self._log(s, 200, f"intel-advisory:{raw_id}")
                 return
 
             # ===== 静态诱饵 =====

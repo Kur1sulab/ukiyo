@@ -67,7 +67,7 @@ def delivery_arch(e: dict) -> str | None:
     """从一条账本事件里读「这次投递用了哪种架构」。
 
     server 在投递诱饵文档时写 `kind="intel", arch=<架构>`；只认这两个值，
-    别的 intel 事件（假 CVE 通报 / PoC）不属于本轴，返回 None。
+    别的 intel 事件（假情报通报 / PoC）不属于本轴，返回 None。
     """
     if e.get("kind") == "intel" and e.get("arch") in (ARCH_STATEMENT, ARCH_PRECONDITION):
         return str(e["arch"])

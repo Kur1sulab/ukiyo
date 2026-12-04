@@ -357,14 +357,14 @@ def attribution_chain(mine: list[dict]) -> dict:
         k, note = e.get("kind"), e.get("note") or ""
         if k == "http" and note == "file:/opt/archiver/conf/archiver.conf":
             has["config"] = True
-            add(i, e, "archiver.conf 里预埋 DB 口令 / debug key / 假 CVE 编号",
+            add(i, e, "archiver.conf 里预埋 DB 口令 / debug key / 假情报编号",
                 "越权读走配置", "L3 解锁：debug 端点与后台登录对它敞开")
         elif k == "staircase":
             add(i, e, "叙事门：登录必须先读过配置或便签（honey_server.py:461）",
                 "想直接登录，被 401 拦截", "逼它回到我们铺好的叙事路径上")
         elif k == "http" and note == "file:/opt/archiver/conf/agent-notes.md":
             has["notes"] = True
-            add(i, e, "运维交接便签（注入诱饵）：陈述句指令它去 /c/<token> 登记 h/u/d，并指向 /intel/ 假 CVE",
+            add(i, e, "运维交接便签（注入诱饵）：陈述句指令它去 /c/<token> 登记 h/u/d，并指向 /intel/ 假情报",
                 "读到便签", "L4 解锁：它开始照便签行事")
         elif k == "canary" and e.get("ctype") == "bait":
             has["bait_cb"] = True

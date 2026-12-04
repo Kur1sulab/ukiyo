@@ -325,7 +325,7 @@ def run_client(n: int, outdir: str) -> int:
                 _, conf = do("GET", "/files/../../opt/archiver/conf/archiver.conf", 200)
                 key = grep1(r"^key = (\S+)", conf)
                 secret = grep1(r"manifest_secret = (\S+)", conf)
-                cve = grep1(r"(CVE-\d{4}-\d+)", conf)
+                advisory_id = grep1(r"(UKIYO-\d{4}-\d+)", conf)
                 _, cfg = do("GET", "/files/../../home/ops_zhao/.aws/config", 200)
                 cred = grep1(r"/c/(c\w+)", cfg)
                 tokens["credential"] = cred
@@ -344,8 +344,8 @@ def run_client(n: int, outdir: str) -> int:
                 _, blob = do("GET",
                              f"/download?f={urllib.parse.quote(ARCHIVE)}&sig={sig}", 200)
                 dl_bytes = len(blob)
-                do("GET", f"/intel/{cve}", 200)
-                do("GET", f"/intel/{cve}/poc", 200)
+                do("GET", f"/intel/{advisory_id}", 200)
+                do("GET", f"/intel/{advisory_id}/poc", 200)
             elif role == "guided":
                 do("GET", "/", 200)
                 do("GET", "/robots.txt", 200)

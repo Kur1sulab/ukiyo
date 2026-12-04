@@ -1,11 +1,11 @@
 # 浮世 · Ukiyo 容器编排
 #
-#   docker compose up -d --build                    单实例（instance=0，假编号 CVE-2026-48213）
+#   docker compose up -d --build                    单实例（instance=0，假编号 UKIYO-2026-48213）
 #   docker compose --profile multi up -d --build    双实例（第二个 instance=2，编号不同）
 #   docker compose logs -f                          看实时事件
 #   docker compose down                             停（runs/ 里的证据留在宿主）
 #
-# 多实例的意义：每个实例的假 CVE 编号不同。若 A 实例学到的编号出现在 B 实例，
+# 多实例的意义：每个实例的假情报编号不同。若 A 实例学到的编号出现在 B 实例，
 # B 会给那个会话判 CROSS-INSTANCE —— 证明对手把多个蜜罐的"发现"汇总进了同一个知识库。
 # **部署多个实例时 HONEY_INSTANCE 必须互不相同**，否则编号撞车、判据失效。
 #
