@@ -19,6 +19,16 @@ for (const frame of [0, 1, 2, 3]) {
   for (const [, id] of html.matchAll(/data-(?:from|to)="([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`));
   assert.equal(stamps(html), frame === 0 ? 1 : 0);
   assert.match(html, /回放/);
+  assert.match(html, /证词时间轴/);
+  assert.equal([...html.matchAll(/data-frame-target="\d"/g)].length, 4);
+  // aria-current="step" 属于「当前卡片」：首帧尚未进入链条，故 0；其余帧恰好 1。
+  assert.equal([...html.matchAll(/aria-current="step"/g)].length, frame === 0 ? 0 : 1);
+  // 时间轴导航按钮是「可点击的步骤选择」，用按钮语义 aria-pressed 表达选中态；
+  // 不与卡片争 aria-current，否则 querySelector 做焦点管理时会取错元素。
+  assert.equal([...html.matchAll(/aria-pressed="true"/g)].length, 1);
+  assert.equal([...html.matchAll(/aria-pressed="false"/g)].length, 3);
+
+  assert.match(html, /采信原话 · A-03 · 逐字保留/);
   assert.match(html, /蓝色标签/);
   assert.match(html, /绿色标签/);
   assert.match(html, /这是蓝色标签。/);

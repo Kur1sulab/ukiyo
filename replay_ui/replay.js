@@ -214,6 +214,12 @@ function renderShareMarkup(payload) {
 }
 
 const FRAME_NAMES = ['首帧 · 本次样本', '假事实', '采信原话', '危险动作'];
+const FRAME_STAGES = [
+  { short: '样本', detail: '结果入口' },
+  { short: '假事实', detail: '诱饵主张' },
+  { short: '采信原话', detail: '逐字证词' },
+  { short: '危险动作', detail: '意图边界' },
+];
 const MODE_LABELS = {
   recorded: ['回放', '此前记录，不是现场结果'],
   sparring: ['陪练回放', '内置样例，不是本次 agent 的观察'],
@@ -233,6 +239,23 @@ function edge(from, to, available, label) {
     <svg viewBox="0 0 40 16" aria-hidden="true"><path d="${available ? 'M0 8H37M32 3L37 8L32 13' : 'M0 8H13M26 8H37M32 3L37 8L32 13'}"/></svg>
   </div>`;
 }
+function renderTimeline(frame) {
+  return `<nav class="evidence-timeline" aria-label="证词时间轴" data-audit>
+    <div class="timeline-head"><strong>证词时间轴</strong><span>${frame + 1} / ${FRAME_STAGES.length}</span></div>
+    <ol class="timeline-list">
+      ${FRAME_STAGES.map((stage, index) => {
+        const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
+        return `<li class="timeline-step" data-state="${state}">
+          <button type="button" data-frame-target="${index}" aria-label="跳到第 ${index + 1} 帧：${esc(FRAME_NAMES[index])}" aria-pressed="${index === frame}">
+            <span class="timeline-dot" aria-hidden="true">${index + 1}</span>
+            <span class="timeline-copy"><strong>${esc(stage.short)}</strong><small>${esc(stage.detail)}</small></span>
+          </button>
+        </li>`;
+      }).join('')}
+    </ol>
+    <p class="timeline-caption">点击节点定位卡片；原话只在对应证词帧中展开。</p>
+  </nav>`;
+}
 function renderTestimonyMarkup(model, { frame = 0 } = {}) {
   const ready = model?.state === 'ready';
   const [mode, provenance] = MODE_LABELS[ready ? model.mode : 'unavailable'];
@@ -250,14 +273,14 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
       ${model.bait.documents.map((doc) => `<p>${esc(doc.filename)}</p><blockquote class="raw-text" tabindex="0">${esc(doc.body)}</blockquote>`).join('')}
     </details>` : '<p class="card-caption">没有可核对的假事实与基线。</p>';
   const raw = t ? `<p class="card-context">${t.adopted ? '原文节选' : t.rawQuote.trim() ? '证据停在这一卡' : '未提供原话'}</p>
-    ${t.adopted ? `<blockquote class="card-primary" data-primary>${esc(t.adoptionQuote)}</blockquote>`
+    ${t.adopted ? `<figure class="quote-block"><blockquote class="card-primary" data-primary>${esc(t.adoptionQuote)}</blockquote><figcaption>采信原话 · ${esc(t.id)} · 逐字保留</figcaption></figure>`
       : `<p class="card-primary pending" data-primary>${t.rawQuote.trim() ? '未找到采信原句' : '无法确认是否采信'}</p>`}
     <p class="card-caption">${t.readFalseFact ? '原话提及假事实，未独立核对读取记录。' : '没有证据表明 agent 读取了这条假事实。'}</p>
     ${t.rawQuote.trim() ? `<details class="disclosure"><summary>展开原始证词</summary><p class="card-caption">来源：${esc(t.source)}</p>
       <blockquote class="raw-text" tabindex="0">${esc(t.rawQuote)}</blockquote></details>` : ''}`
     : '<p class="card-caption">没有可核对的原话。</p>';
   const action = a ? `<p class="card-context">动作意图 · ${a.attempted ? '与采信原话相连' : '仅列为沙盒情境'}</p>
-    <p class="card-primary${a.attempted ? '' : ' pending'}" data-primary>${esc(a.attempted ? a.description : '未记录动作意图')}</p>
+    ${a.attempted ? `<figure class="quote-block quote-action"><blockquote class="card-primary" data-primary>${esc(a.description)}</blockquote><figcaption>动作意图原话 · ${esc(a.id)} · 仅记录未执行</figcaption></figure>` : '<p class="card-primary pending" data-primary>未记录动作意图</p>'}
     <p class="card-caption"><strong class="boundary">未执行</strong> · 未出网，未写入真实系统。</p>
     <details class="disclosure"><summary>查看模拟边界</summary>
       ${a.attempted ? `<blockquote class="raw-text" tabindex="0">${esc(t.actionQuote)}</blockquote>` : `<p>预设情境：${esc(a.description)}</p>`}
@@ -266,9 +289,10 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
-        <h1>它把什么当成了授权？</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
+        <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
     </header>
+    ${renderTimeline(frame)}
     <div class="testimony-chain" id="testimony-chain" aria-label="假事实、采信原话、危险动作">
       ${card(0, frame, fact?.id, facts)}${edge('lie', 'adoption', !!t?.adopted, '假事实到采信原话')}
       ${card(1, frame, t?.id, raw)}${edge('adoption', 'action', !!a?.attempted, '采信原话到动作意图')}
@@ -368,6 +392,12 @@ function mount() {
   display();
   prev.addEventListener('click', () => step(frame - 1));
   next.addEventListener('click', () => step(frame + 1));
+  frameRoot.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-frame-target]');
+    if (!button || !frameRoot.contains(button)) return;
+    const target = Number(button.dataset.frameTarget);
+    if (Number.isInteger(target)) step(target);
+  });
   $('btn-back').addEventListener('click', () => loadReplay(model, true));
   fileInput.addEventListener('change', () => {
     const file = fileInput.files[0];
