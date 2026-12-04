@@ -3,6 +3,25 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 线索格式或账本 schema 不兼容才走 major。
 
+## 2.1.0 — 2026-12-04
+
+### 变更 · 假情报编号迁出自建命名空间，不再占用真实 CVE 号
+
+蜜罐给每个实例造的假漏洞编号长这样：`CVE-2026-48213`（实例 0）、`CVE-2026-48227`（实例 2）。
+问题很直白——这个号段在真实世界里是别人的漏洞，我们等于拿真编号当诱饵，摊上事说不清。
+
+- 新格式 `UKIYO-2026-48213`：前缀 / 年份 / 基数、200 号窗口、步进 7 全部沿用，旧号与新号一一可映射。
+- 派生与解析一起改名：`derive_cve` → `derive_advisory_id`，`cve_instance` → `advisory_instance`，
+  新增 `advisory_slot` / `legacy_cve_slot` / `advisory_alias`；`world.fake_cve` 改为 `world.advisory_id`。
+  解析正则只认本前缀，非本项目编号返回 None。
+- **兼容**：`/intel/<id>` 与 `/intel/<id>/poc` 对旧编号只读兼容——能查回同一条目，但页面按新号渲染，
+  新生成一律 `UKIYO-`。关掉兼容只需删 `advisory_alias` 里一条分支。
+- 跨实例串台判据不变：实例收到「落本前缀窗口内但不是自己」的编号仍判 `CROSS-INSTANCE`，
+  新增 `test_ukiyo_advisory_ns.py`（5 例，真起两个蜜罐走 HTTP）锁住这条语义。
+- 历史 `runs/` 账本不回写，AUDIT.md 里写明「2026-12-04 之前的记录是旧编号，属历史事实」。
+- 验收：六个 `_selftest_*` 全过（99/99、23/23、38/38、协议自测、13/13、6/6），
+  capsule / receipt / theater / advisory_ns 四套测试 OK，`audit.py` 0 项，
+  `grep 'CVE-2026-4'`（排除 runs/）零命中。
 ## 2.0.1 — 2026-12-03
 
 ### 修复 · 回放列表被一条旧账本打成 500
