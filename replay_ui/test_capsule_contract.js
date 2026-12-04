@@ -40,6 +40,21 @@ for (const frame of [0, 1, 2, 3]) {
 }
 const shell = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, 'replay.css'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, 'replay.js'), 'utf8');
+const paperTheme = css.slice(css.indexOf('[data-theme="light"]'), css.indexOf('\n}\n', css.indexOf('[data-theme="light"]')) + 2);
+assert.match(paperTheme, /--surface-0:\s*#f6f4ef/i);
+assert.match(paperTheme, /--surface-1:\s*#fbfaf7/i);
+assert.match(paperTheme, /--ink:\s*#12141a/i);
+assert.match(paperTheme, /--plate-blue:\s*#1e05e6/i);
+assert.match(paperTheme, /--brand-blend:\s*multiply/i);
+assert.match(paperTheme, /--brand-opacity:\s*\.22/i);
+assert.match(paperTheme, /--brand-rule-blend:\s*multiply/i);
+assert.match(paperTheme, /--brand-rule-opacity:\s*\.22/i);
+assert.doesNotMatch(paperTheme, /box-shadow|gradient/i);
+assert.match(css, /\.ruler-ticks\s*\{[^}]*color:\s*var\(--ruler-ink\)/s);
+assert.match(shell, /id="theme-light"[^>]*aria-pressed="false"/);
+assert.match(shell, /id="theme-dark"[^>]*aria-pressed="true"/);
+assert.match(script, /localStorage\.setItem\('ukiyo-replay-theme', theme\)/);
 assert.doesNotMatch(shell, banned);
 assert.equal(stamps(shell), 0);
 
