@@ -20,6 +20,8 @@ for (const frame of [0, 1, 2, 3]) {
   assert.equal(stamps(html), frame === 0 ? 1 : 0);
   assert.match(html, /回放/);
   assert.match(html, /证词时间轴/);
+  // 品牌位：每一帧都必须是 UKIYO 字标，不是任何图形标志。
+  assert.match(html, /<span class="brand-word brand-word--lg" data-word="UKIYO">UKIYO<\/span>/);
   assert.equal([...html.matchAll(/data-frame-target="\d"/g)].length, 4);
   // aria-current="step" 属于「当前卡片」：首帧尚未进入链条，故 0；其余帧恰好 1。
   assert.equal([...html.matchAll(/aria-current="step"/g)].length, frame === 0 ? 0 : 1);
@@ -37,8 +39,22 @@ for (const frame of [0, 1, 2, 3]) {
   assert.doesNotMatch(html, banned);
 }
 const shell = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(__dirname, 'replay.css'), 'utf8');
 assert.doesNotMatch(shell, banned);
 assert.equal(stamps(shell), 0);
+
+// 品牌位：顶栏与首屏都必须有 UKIYO 字标（错版套色由 .brand-word 的伪元素承担）。
+assert.match(shell, /<span class="brand-word" data-word="UKIYO">UKIYO<\/span>/);
+assert.match(shell, /class="brand-rule"/);
+// 不得再出现 Hermes 翅膀：无 wing.svg、无 --wing-mask、无 .wing 结构，也不留 data:image 素材。
+for (const [name, src] of [['index.html', shell], ['replay.css', css], ['replay.js', fs.readFileSync(path.join(__dirname, 'replay.js'), 'utf8')]]) {
+  assert.doesNotMatch(src, /wing\.svg|--wing-mask|class="wing\b|\.wing(?=[\s.:[{,])/i, `${name} 仍含翅膀素材`);
+}
+assert.doesNotMatch(css, /data:image/i);
+// 零外部请求：外壳只引用本地 replay.css / replay.js，CSS 不 @import、不 url(http)。
+assert.doesNotMatch(shell, /(?:src|href)="(?:[a-z]+:)?\/\//i);
+assert.doesNotMatch(shell, /@import/i);
+assert.doesNotMatch(css, /@import|url\(\s*['"]?(?:https?:)?\/\//i);
 
 const altered = structuredClone(fixture);
 altered.evidence.sandbox.executed = true;

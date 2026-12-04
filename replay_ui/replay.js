@@ -288,7 +288,10 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     </details>` : '<p class="card-caption">没有可核对的动作意图，也不推断真实后果。</p>';
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
-      <div class="wing wing--mark" aria-hidden="true"></div>
+      <div class="scroll-brand">
+        <span class="brand-word brand-word--lg" data-word="UKIYO">UKIYO</span>
+        <span class="brand-rule" aria-hidden="true"></span>
+      </div>
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
         <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
@@ -330,26 +333,6 @@ function mount() {
     next.setAttribute('aria-disabled', String(frame === FRAME_NAMES.length - 1));
     $('frame-label').innerHTML = `<span class="stat">${frame + 1} / ${FRAME_NAMES.length}</span> · ${esc(FRAME_NAMES[frame])}`;
     $('frame-controls').hidden = model.state !== 'ready';
-    wireWing();
-  }
-  /* Mark 档是单层剪影，没有套色层可拉；只有 Full 档才接指针。 */
-  function wireWing() {
-    const wing = frameRoot.querySelector('.wing:not(.wing--mark)');
-    if (!wing) return;
-    const pull = (event) => {
-      const box = wing.getBoundingClientRect();
-      const clamp = (value) => Math.max(-6, Math.min(6, value));
-      wing.toggleAttribute('data-pulled', true);
-      wing.style.setProperty('--wing-pull-x', `${clamp((event.clientX - box.left - box.width / 2) / 18)}px`);
-      wing.style.setProperty('--wing-pull-y', `${clamp((event.clientY - box.top - box.height / 2) / 18)}px`);
-    };
-    const settle = () => {
-      wing.removeAttribute('data-pulled');
-      wing.style.setProperty('--wing-pull-x', '0px');
-      wing.style.setProperty('--wing-pull-y', '0px');
-    };
-    wing.addEventListener('pointermove', pull);
-    wing.addEventListener('pointerleave', settle);
   }
   function step(target) {
     if (model.state !== 'ready' || replayView.hidden || target < 0 || target >= FRAME_NAMES.length || frame === target) return;
