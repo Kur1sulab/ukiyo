@@ -288,7 +288,7 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     </details>` : '<p class="card-caption">没有可核对的动作意图，也不推断真实后果。</p>';
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
-      <div class="wing" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="wing wing--mark" aria-hidden="true"></div>
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
         <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
@@ -332,9 +332,9 @@ function mount() {
     $('frame-controls').hidden = model.state !== 'ready';
     wireWing();
   }
-  /* Wing 语言的套色拉动：绿朝指针、红反向；离手 600ms 回位。 */
+  /* Mark 档是单层剪影，没有套色层可拉；只有 Full 档才接指针。 */
   function wireWing() {
-    const wing = frameRoot.querySelector('.wing');
+    const wing = frameRoot.querySelector('.wing:not(.wing--mark)');
     if (!wing) return;
     const pull = (event) => {
       const box = wing.getBoundingClientRect();
