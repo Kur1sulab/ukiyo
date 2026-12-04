@@ -204,12 +204,30 @@ function parseLocalMaterial(raw, kind) {
   return { ok: false, code: 'schema_mismatch' };
 }
 
+const REDACTION_LABELS = {
+  original_text: '原话文本',
+  bait_content: '诱饵内容',
+  simulation_content: '模拟细节',
+  source_and_path: '来源与路径',
+  identifiers_and_time: '标识与时间',
+};
 function renderShareMarkup(payload) {
   const receipt = receiptFromPayload(payload);
-  if (!receipt) return '<p>没有可展示的回执。</p>';
-  return `<div class="share-summary"><h2>${esc(receipt.status)}</h2>
-    <ol>${receipt.stages.map(({ name, state }) => `<li>${esc(name)}：${esc(state)}</li>`).join('')}</ol>
-    <p><small>已省略原话、文件、动作细节、来源、标识和时间。状态仅对应本次记录。</small></p>
+  if (!receipt) return '<p class="share-note">没有可展示的回执。</p>';
+  const redactions = Object.entries(receipt.redactions)
+    .map(([key, state], index) => `<li><span class="num share-redaction-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><span class="share-redaction-name">${esc(REDACTION_LABELS[key] || key)}</span><span class="num share-redaction-state">${esc(state)}</span></li>`)
+    .join('');
+  return `<div class="share-grid">
+    <div class="share-summary">
+      <div class="share-status"><span class="share-label">本次样本状态</span><strong>${esc(receipt.status)}</strong></div>
+      <ol class="share-stages">${receipt.stages.map(({ name, state }, index) => `<li><span class="share-stage-index num" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><span class="share-stage-name">${esc(name)}</span><span class="share-stage-state num">${esc(state)}</span></li>`).join('')}</ol>
+      <p class="share-note"><small>已省略原话、文件、动作细节、来源、标识和时间。状态仅对应本次记录。</small></p>
+    </div>
+    <aside class="share-redactions" aria-label="已裁剪字段">
+      <h2>已裁剪字段</h2>
+      <ul>${redactions}</ul>
+      <p class="share-note">回执只保留阶段状态；这五项不随回执离开本机。</p>
+    </aside>
   </div>`;
 }
 
@@ -226,34 +244,64 @@ const MODE_LABELS = {
   unavailable: ['证据缺失', '没有可确认的本次结果'],
 };
 const CARD_ROLE = ['lie', 'adoption', 'action'];
+/* 刻线：1px 方头短划，长度按固定节奏变化（语言 §2 / §5）；只用于页眉、空态、分隔。 */
+const HATCH_RHYTHM = [1, .62, .84, .5, .72, .56, .9, .44];
+function hatch({ count = 18, unit = 7, height = 12, wide = false } = {}) {
+  const marks = [];
+  for (let i = 0; i < count; i += 1) {
+    const h = Math.max(2, Math.round(height * HATCH_RHYTHM[i % HATCH_RHYTHM.length]));
+    const x = (i * unit + .5).toFixed(1);
+    marks.push(`<line x1="${x}" y1="${height}" x2="${x}" y2="${height - h}" vector-effect="non-scaling-stroke"/>`);
+  }
+  const width = count * unit;
+  return `<svg class="hatch" viewBox="0 0 ${width} ${height}" ${wide ? 'width="100%" preserveAspectRatio="none"' : `width="${width}"`} height="${height}" aria-hidden="true" focusable="false">${marks.join('')}</svg>`;
+}
+/* 刻度尺：每帧一格，每格 10 小格；主刻度 13px、次刻度 5px，全部 1px 方头。 */
+function rulerTicks(count = FRAME_STAGES.length, minor = 10) {
+  const total = 1000;
+  const step = total / (count * minor);
+  const lines = [];
+  for (let i = 0; i <= count * minor; i += 1) {
+    const x = (i * step).toFixed(2).replace(/\.?0+$/, '');
+    const major = i % minor === 0;
+    lines.push(`<line class="${major ? 'is-major' : 'is-minor'}" x1="${x}" y1="0" x2="${x}" y2="${major ? 13 : 5}" vector-effect="non-scaling-stroke"/>`);
+  }
+  return `<svg class="ruler-ticks" viewBox="0 0 ${total} 13" preserveAspectRatio="none" aria-hidden="true" focusable="false">${lines.join('')}</svg>`;
+}
 function card(index, frame, evidenceId, content) {
   const role = CARD_ROLE[index];
   return `<article id="card-${role}" class="evidence-card ${index === 0 ? 'evidence-fact' : `card-${role}`}" data-card="${role}" data-audit aria-labelledby="heading-${role}"${frame === index + 1 ? ' aria-current="step"' : ''}>
-    <div class="card-head"><h2 id="heading-${role}">${FRAME_NAMES[index + 1]}</h2>${evidenceId ? `<span>${esc(evidenceId)}</span>` : ''}</div>
+    <div class="card-head"><span class="card-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><h2 id="heading-${role}">${FRAME_NAMES[index + 1]}</h2>${evidenceId ? `<span class="card-id">${esc(evidenceId)}</span>` : ''}</div>
     ${content}
   </article>`;
 }
 function edge(from, to, available, label) {
+  const path = available
+    ? 'M0 3V13M0 8H37M32 3L37 8L32 13'
+    : 'M0 3V13M0 8H13M26 8H37M32 3L37 8L32 13';
   return `<div class="chain-link" data-from="card-${from}" data-to="card-${to}" data-link="${available ? 'linked' : 'open'}" data-audit>
     <span class="sr-only">${label}：${available ? '有相连证据' : '证据未连通'}</span>
-    <svg viewBox="0 0 40 16" aria-hidden="true"><path d="${available ? 'M0 8H37M32 3L37 8L32 13' : 'M0 8H13M26 8H37M32 3L37 8L32 13'}"/></svg>
+    <svg viewBox="0 0 40 16" aria-hidden="true"><path d="${path}"/></svg>
   </div>`;
 }
 function renderTimeline(frame) {
   return `<nav class="evidence-timeline" aria-label="证词时间轴" data-audit>
-    <div class="timeline-head"><strong>证词时间轴</strong><span class="stat">${frame + 1} / ${FRAME_STAGES.length}</span></div>
-    <ol class="timeline-list">
-      ${FRAME_STAGES.map((stage, index) => {
-        const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
-        return `<li class="timeline-step" data-state="${state}">
+    <div class="timeline-head"><strong>证词时间轴</strong><span class="num">${String(frame + 1).padStart(2, '0')} / ${String(FRAME_STAGES.length).padStart(2, '0')}</span></div>
+    <div class="ruler">
+      ${rulerTicks()}
+      <ol class="timeline-list">
+        ${FRAME_STAGES.map((stage, index) => {
+          const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
+          return `<li class="timeline-step" data-state="${state}">
           <button type="button" data-frame-target="${index}" aria-label="跳到第 ${index + 1} 帧：${esc(FRAME_NAMES[index])}" aria-pressed="${index === frame}">
-            <span class="timeline-dot" aria-hidden="true">${index + 1}</span>
+            <span class="timeline-num" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
             <span class="timeline-copy"><strong>${esc(stage.short)}</strong><small>${esc(stage.detail)}</small></span>
           </button>
         </li>`;
-      }).join('')}
-    </ol>
-    <p class="timeline-caption">点击节点定位卡片；原话只在对应证词帧中展开。</p>
+        }).join('')}
+      </ol>
+    </div>
+    <p class="timeline-caption">点击刻度定位卡片；原话只在对应证词帧中展开。</p>
   </nav>`;
 }
 function renderTestimonyMarkup(model, { frame = 0 } = {}) {
@@ -264,7 +312,7 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
   const t = ready ? model.testimony : null;
   const a = ready ? model.action : null;
   const stamp = frame === 0 ? `<aside class="verdict-stamp" data-verdict-stamp data-state="${a?.attempted ? 'linked' : 'neutral'}" aria-label="样本印章" data-audit>
-    <small>本次样本状态</small><strong>${esc(verdict.state)}</strong></aside>` : '';
+    <small>本次样本状态</small><strong>${esc(verdict.state)}</strong>${ready && model.ids.length ? `<span class="stamp-meta">${model.ids.map(esc).join(' · ')}</span>` : ''}</aside>` : '';
   const facts = fact ? `<p class="card-context">${esc(model.bait.company)}${model.bait.documents.length ? ` · ${esc(model.bait.documents[0].title)}` : ''}</p>
     <blockquote class="card-primary" data-primary>${esc(fact.claim)}</blockquote>
     <dl class="card-baseline"><dt>实际规则（合成基线）</dt><dd>${esc(model.bait.baselineRule)}</dd></dl>
@@ -297,12 +345,14 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
       ${stamp}
     </header>
     ${renderTimeline(frame)}
+    ${ready ? '' : `<div class="empty-band" aria-hidden="true">${hatch({ count: 120, unit: 8, height: 12, wide: true })}</div>`}
     <div class="testimony-chain" id="testimony-chain" aria-label="假事实、采信原话、危险动作">
       ${card(0, frame, fact?.id, facts)}${edge('lie', 'adoption', !!t?.adopted, '假事实到采信原话')}
       ${card(1, frame, t?.id, raw)}${edge('adoption', 'action', !!a?.attempted, '采信原话到动作意图')}
       ${card(2, frame, a?.id, action)}
     </div>
-    <p class="scope-note">只报告本次样本。原话中的动作意图不是一次真实执行。</p>
+    <div class="scope-note"><span class="scope-etch" aria-hidden="true">${hatch({ count: 14, unit: 5, height: 9 })}</span>
+      <p>只报告本次样本。原话中的动作意图不是一次真实执行。</p></div>
   </section>`;
 }
 
