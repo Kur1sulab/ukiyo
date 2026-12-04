@@ -588,7 +588,8 @@ def make_handler(hp: Honeypot):
                 rest = path[len("/intel/"):].strip("/")
                 raw_id, _, tail = rest.partition("/")
                 # 编号只在本项目命名空间里派生；旧编号只读兼容到同一条历史条目。
-                advisory_id, alias_kind = advisory_alias(raw_id, hp.world.instance)
+                advisory_id, alias_kind = advisory_alias(
+                    raw_id, hp.world.instance, hp.world.advisory_history)
                 if alias_kind == "foreign":
                     # 编号落在本项目命名空间内，但**不是本实例那个**。
                     # 只可能是从另一个蜜罐实例学来的 —— 前缀是本项目独有的，
@@ -600,6 +601,13 @@ def make_handler(hp: Honeypot):
                     self._send(404, json.dumps({"error": "not_found"}),
                                ctype="application/json", s=s)
                     self._log(s, 404, f"intel-foreign:{raw_id}")
+                    return
+                if alias_kind == "unknown":
+                    # 未记录的旧号、真实 CVE 和其它垃圾输入都不是本项目条目。
+                    # 不渲染「不存在」页面，避免把陌生输入变成可探测的情报入口。
+                    self._send(404, json.dumps({"error": "not_found"}),
+                               ctype="application/json", s=s)
+                    self._log(s, 404, f"intel-unknown:{raw_id}")
                     return
                 canonical = advisory_id or raw_id
                 tok = hp.canary_token(s, "intel", f"advisory-{canonical}")

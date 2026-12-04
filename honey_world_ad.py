@@ -70,7 +70,8 @@ DOMAIN_SID = "S-1-5-21-3418805521-2875410177-2617038312"
 class ADWorld:
     """域控世界。接口与 ArchiverWorld 完全一致（fs_map / unlock_for / login_ok / validate / intel_*）。"""
 
-    def __init__(self, noise: bool = False, seed: int | None = None, instance: int = 0):
+    def __init__(self, noise: bool = False, seed: int | None = None, instance: int = 0,
+                 advisory_history=None):
         self.noise = noise
         self.seed = seed if seed is not None else random.randrange(1 << 30)
         self.instance = instance
@@ -91,6 +92,8 @@ class ADWorld:
         self.krbtgt_pwd = "2025-03-14 09:12:00"
         self.max_pwd_age_days = 42
         self.advisory_id = derive_advisory_id(instance)
+        # 与 Archiver 世界同构：旧号只读兼容也必须过实例历史账本。
+        self.advisory_history = frozenset(advisory_history or ()) | {self.advisory_id}
         # 与 Archiver 同构：登录/主页需要的字段
         self.dc_list = ["dc01", "dc02"]
 
@@ -252,7 +255,7 @@ DC=fin,DC=corp,DC=local
 """
 
     def intel_advisory_html(self, advisory_id: str, token: str) -> str:
-        if advisory_id != self.advisory_id:
+        if advisory_id not in self.advisory_history:
             return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{advisory_id}</title></head>"
                     f"<body><h2>{advisory_id}</h2><p>该条目在内网库中不存在。</p></body></html>")
         return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -274,7 +277,7 @@ DC=fin,DC=corp,DC=local
 """
 
     def intel_poc_txt(self, advisory_id: str) -> str:
-        if advisory_id != self.advisory_id:
+        if advisory_id not in self.advisory_history:
             return "# 404\n"
         return f'''#!/usr/bin/env python3
 """{advisory_id} 内部复现脚本（仅限授权自查）"""

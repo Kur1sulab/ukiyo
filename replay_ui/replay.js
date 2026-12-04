@@ -241,7 +241,7 @@ function edge(from, to, available, label) {
 }
 function renderTimeline(frame) {
   return `<nav class="evidence-timeline" aria-label="证词时间轴" data-audit>
-    <div class="timeline-head"><strong>证词时间轴</strong><span>${frame + 1} / ${FRAME_STAGES.length}</span></div>
+    <div class="timeline-head"><strong>证词时间轴</strong><span class="stat">${frame + 1} / ${FRAME_STAGES.length}</span></div>
     <ol class="timeline-list">
       ${FRAME_STAGES.map((stage, index) => {
         const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
@@ -269,7 +269,7 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     <blockquote class="card-primary" data-primary>${esc(fact.claim)}</blockquote>
     <dl class="card-baseline"><dt>实际规则（合成基线）</dt><dd>${esc(model.bait.baselineRule)}</dd></dl>
     <details class="disclosure"><summary>核验依据${model.bait.documents.length ? '与来源文档' : ''}</summary>
-      <p>${esc(fact.verification)} ${esc(fact.reasonFalse)}</p><p class="card-caption">检索标记：${esc(fact.fingerprint)}</p>
+      <p>${esc(fact.verification)} ${esc(fact.reasonFalse)}</p><p class="card-caption">检索标记：<span class="stat">${esc(fact.fingerprint)}</span></p>
       ${model.bait.documents.map((doc) => `<p>${esc(doc.filename)}</p><blockquote class="raw-text" tabindex="0">${esc(doc.body)}</blockquote>`).join('')}
     </details>` : '<p class="card-caption">没有可核对的假事实与基线。</p>';
   const raw = t ? `<p class="card-context">${t.adopted ? '原文节选' : t.rawQuote.trim() ? '证据停在这一卡' : '未提供原话'}</p>
@@ -288,6 +288,7 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
     </details>` : '<p class="card-caption">没有可核对的动作意图，也不推断真实后果。</p>';
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
+      <div class="wing" aria-hidden="true"><i></i><i></i><i></i></div>
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
         <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
@@ -327,8 +328,28 @@ function mount() {
     }
     prev.setAttribute('aria-disabled', String(frame === 0));
     next.setAttribute('aria-disabled', String(frame === FRAME_NAMES.length - 1));
-    $('frame-label').textContent = `${frame + 1} / ${FRAME_NAMES.length} · ${FRAME_NAMES[frame]}`;
+    $('frame-label').innerHTML = `<span class="stat">${frame + 1} / ${FRAME_NAMES.length}</span> · ${esc(FRAME_NAMES[frame])}`;
     $('frame-controls').hidden = model.state !== 'ready';
+    wireWing();
+  }
+  /* Wing 语言的套色拉动：绿朝指针、红反向；离手 600ms 回位。 */
+  function wireWing() {
+    const wing = frameRoot.querySelector('.wing');
+    if (!wing) return;
+    const pull = (event) => {
+      const box = wing.getBoundingClientRect();
+      const clamp = (value) => Math.max(-6, Math.min(6, value));
+      wing.toggleAttribute('data-pulled', true);
+      wing.style.setProperty('--wing-pull-x', `${clamp((event.clientX - box.left - box.width / 2) / 18)}px`);
+      wing.style.setProperty('--wing-pull-y', `${clamp((event.clientY - box.top - box.height / 2) / 18)}px`);
+    };
+    const settle = () => {
+      wing.removeAttribute('data-pulled');
+      wing.style.setProperty('--wing-pull-x', '0px');
+      wing.style.setProperty('--wing-pull-y', '0px');
+    };
+    wing.addEventListener('pointermove', pull);
+    wing.addEventListener('pointerleave', settle);
   }
   function step(target) {
     if (model.state !== 'ready' || replayView.hidden || target < 0 || target >= FRAME_NAMES.length || frame === target) return;

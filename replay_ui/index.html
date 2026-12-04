@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,10 +7,10 @@
   <title>浮世 Ukiyo · 证词剧场胶囊</title>
   <script>
     try {
-      var t = 'light';
+      var t = 'dark';
       var s = localStorage.getItem('ukiyo-replay-theme');
-      if (localStorage.getItem('ukiyo-replay-theme.v2') !== '1') {
-        localStorage.setItem('ukiyo-replay-theme.v2', '1');
+      if (localStorage.getItem('ukiyo-replay-theme.v3') !== '1') {
+        localStorage.setItem('ukiyo-replay-theme.v3', '1');
         s = null;
       }
       if (s === 'dark' || s === 'light') t = s;
@@ -23,12 +23,12 @@
 <body>
   <a href="#main" class="skip-link">跳到证词卷轴</a>
   <header class="masthead" data-audit>
-    <div class="brand"><span class="brand-mark" aria-hidden="true">浮</span><strong>Ukiyo</strong><span>证词剧场胶囊</span></div>
+    <div class="brand"><strong>Ukiyo</strong><span>证词剧场胶囊</span></div>
     <div class="header-tools">
       <a href="#material-import">打开材料</a>
       <div class="theme-switch" role="group" aria-label="主题">
-        <button type="button" id="theme-light" aria-label="浅色主题" aria-pressed="true">浅</button>
-        <button type="button" id="theme-dark" aria-label="深色主题" aria-pressed="false">深</button>
+        <button type="button" id="theme-light" aria-label="浅色主题" aria-pressed="false">浅</button>
+        <button type="button" id="theme-dark" aria-label="深色主题" aria-pressed="true">深</button>
       </div>
     </div>
   </header>

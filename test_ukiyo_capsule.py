@@ -100,7 +100,7 @@ class CapsuleTests(unittest.TestCase):
 
     def test_capsule_has_only_black_white_themes_and_migration_marker(self):
         html = (ROOT / "replay_ui" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("ukiyo-replay-theme.v2", html)
+        self.assertIn("ukiyo-replay-theme.v3", html)
         self.assertIn("s === 'dark' || s === 'light'", html)
         self.assertNotIn("theme-mood", html)
         self.assertNotIn("theme-warm", html)

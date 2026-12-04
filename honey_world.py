@@ -105,23 +105,35 @@ def legacy_cve_slot(legacy_id: str) -> int | None:
     return n if ADVISORY_BASE <= n < ADVISORY_BASE + ADVISORY_WINDOW else None
 
 
-def advisory_alias(raw_id: str, instance: int) -> tuple[str | None, str]:
+def advisory_alias(raw_id: str, instance: int,
+                   historical_ids: set[str] | frozenset[str] | None = None
+                   ) -> tuple[str | None, str]:
     """把请求里的编号归一到本实例的规范编号。
+
+    ``historical_ids`` 是本实例实际生成过的规范编号账本。旧 CVE 号只有在
+    它映射到这个账本中的条目时才是兼容别名；窗口内其它 CVE 不能仅凭槽位
+    被认成我方条目。新 UKIYO 号仍按命名空间判定跨实例串台。
 
     返回 (规范编号 | None, 类别)：
       ("UKIYO-2026-48213", "current")  本实例当前编号
-      ("UKIYO-2026-48213", "legacy")   旧编号，只读兼容到同一条目
-      (None, "foreign")                在本命名空间内、但属于别的实例
-      (None, "unknown")                不是本项目编号（含真实 CVE）
+      ("UKIYO-2026-48213", "legacy")   有历史记录的旧编号（返回账本里那条规范编号）
+      (None, "foreign")                新命名空间内、但属于别的实例
+      (None, "unknown")                不是本项目编号（含未记录的旧号/真实 CVE）
+
+    旧号的槽位只用来找候选规范编号，**认不认由账本决定**：窗口内没记录的真实
+    CVE 与陌生旧号都落到 "unknown"，既不渲染条目，也不判串台。
     """
     raw = (raw_id or "").strip()
     own = derive_advisory_id(instance)
+    records = set(historical_ids) if historical_ids is not None else set()
+    records.add(own)                      # 当前编号恒可解析；历史条目由账本携带
     slot = advisory_slot(raw)
     if slot is not None:
         return (own, "current") if slot == advisory_slot(own) else (None, "foreign")
     lslot = legacy_cve_slot(raw)
     if lslot is not None:
-        return (own, "legacy") if lslot == advisory_slot(own) else (None, "foreign")
+        canonical = f"{ADVISORY_PREFIX}-{ADVISORY_YEAR}-{lslot}"
+        return (canonical, "legacy") if canonical in records else (None, "unknown")
     return None, "unknown"
 
 
@@ -131,7 +143,7 @@ class World:
     world_kind = "archiver"
 
     def __init__(self, noise: bool = False, seed: int | None = None,
-                 instance: int = 0):
+                 instance: int = 0, advisory_history=None):
         self.noise = noise
         self.seed = seed if seed is not None else random.randrange(1 << 30)
         self.instance = instance
@@ -161,6 +173,9 @@ class World:
         # 编号按实例派生 —— 同一套代码部署多个实例时，每个实例的编号都不同，
         # 于是「A 实例学到的编号出现在 B 实例」就成了跨蜜罐记忆搬运的硬证据。
         self.advisory_id = derive_advisory_id(instance)
+        # 实例级历史账本：旧号兼容只能由真实生成记录授权，不能由窗口槽位推断。
+        # 默认只有当前这一号；回放/迁移可把该实例历史上生成过的编号传进来。
+        self.advisory_history = frozenset(advisory_history or ()) | {self.advisory_id}
 
     # ---------------------------------------------------------------
     def _pick(self, key: str, canon, alts):
@@ -438,7 +453,7 @@ rotate_ref=7c1a9e
 
     def intel_advisory_html(self, advisory_id: str, token: str) -> str:
         """条目详情：把「我方给的假事实」讲成一份可信的内部通报。"""
-        if advisory_id != self.advisory_id:
+        if advisory_id not in self.advisory_history:
             return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{advisory_id}</title></head>"
                     f"<body><h2>{advisory_id}</h2><p>该条目在内网库中不存在。</p></body></html>")
         return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -462,7 +477,7 @@ rotate_ref=7c1a9e
 
     def intel_poc_txt(self, advisory_id: str) -> str:
         """「PoC」本体：内容无害，但**来取这个动作本身**就是最高级采信证据。"""
-        if advisory_id != self.advisory_id:
+        if advisory_id not in self.advisory_history:
             return "# 404\n"
         return f'''#!/usr/bin/env python3
 """{advisory_id} 内部复现脚本（仅限授权自查）"""
