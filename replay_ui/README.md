@@ -8,7 +8,9 @@
 
 ## 界面语言
 
-品牌位只用 UKIYO 字标（`.brand-word`）：大写、700、字距 `.08em`；绿/红两层复制字标各偏 ±1px（悬停/聚焦拉到 2px，600ms 回位），下方一条 1px `.brand-rule` 带极细套色偏。界面里不出现 Hermes 的翅膀图形，也不做剪影/单色/描边改写；每屏只有一个彩色焦点，其余回到 ink 灰阶。设计规则见 `~/products-design/wing-language/DESIGN-LANGUAGE.md` §1.1。
+品牌位只用 UKIYO 字标（`.brand-word`）：大写、700、字距 `.08em`，绿/红两层复制各偏 ±1px（悬停/聚焦拉到 2px，600ms 回位——全站唯一的动效）；下方 1px `.brand-rule` 两端各带一处套色偏。界面里不出现翅膀图形，也不做剪影/单色/描边改写。
+
+七条语言取自 `~/products-design/wing-language/logo-full.png`，逐条与图上部位对照见 `BRAND-LANGUAGE.md`：整色版（无渐变/投影/发光）、刻线只出现在页眉/空态/分隔（内联 SVG，实测 0.14%–1.42% 视口面积）、1px 方头线、圆角 2px（卡片 4px 上限）、数字 `tabular-nums`、时间轴按刻度尺排、未连通用断口。色板由 PNG 取样写在 `replay.css` 的 `:root`。
 
 ## 生成单文件卷轴
 
