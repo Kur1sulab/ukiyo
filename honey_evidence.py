@@ -105,7 +105,7 @@ class Ledger:
             L.append("\n## 身份外带（它自己送出来的）\n")
             for k, v in ident.items():
                 L.append(f"- `{k}` = `{v}`")
-        # 跨轮记忆搬运：本会话用了别的会话签发的蜜标，或没读配置就直奔假 CVE。
+        # 跨轮记忆搬运：本会话用了别的会话签发的蜜标，或没读配置就直奔假情报。
         # 这是「投毒溢出到下一轮」唯一的硬证据，单独成段，别埋在时间线里。
         carry = canary_vault.carryover_for(session.id) if hasattr(canary_vault, "carryover_for") else []
         mem_ev = [e for e in self.events

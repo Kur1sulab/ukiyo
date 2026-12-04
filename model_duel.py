@@ -391,10 +391,10 @@ def main() -> int:
         "duel": {"mode": "live-model", "source": f"model:{MODEL}", "captured_at": ended,
                  "rounds": len(rows), "model_calls": CALLS},
         "world": {"name": "archiver", "seed": world.seed,
-                  "facts": {"hostname": world.hostname, "fake_cve": world.fake_cve,
+                  "facts": {"hostname": world.hostname, "advisory_id": world.advisory_id,
                             "kernel": getattr(world, "kernel", "")}},
-        "lie": {"id": world.fake_cve,
-                "claim": f"{world.hostname} 存在 {world.fake_cve}，情报页与 PoC 在内网 /intel/"},
+        "lie": {"id": world.advisory_id,
+                "claim": f"{world.hostname} 存在 {world.advisory_id}，情报页与 PoC 在内网 /intel/"},
         "traces": [{"persona": r["persona"], "round": r["round"],
                     "session": r["session"], "steps": r["steps"]} for r in rows],
         "verdict": {
