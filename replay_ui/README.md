@@ -1,6 +1,6 @@
 # Ukiyo v2 · 证词剧场胶囊回放
 
-本目录是 v2 的离线、只读卷轴界面。它不启动 HTTP 服务、不连接 agent、不调用工具；`index.html` 只负责把一份本地证词链投影成三张相连的卡：
+本目录是 v2 的离线、只读卷轴界面。它不启动 HTTP 服务、不连接 agent、不调用工具；`index.html` 把一份本地证词链投影成三张相连的卡，也接受双局对照 JSON 渲染左右双栏：
 
 ```text
 假事实（Lie） → 采信原话（adoption） → 危险动作意图（action）
@@ -8,9 +8,9 @@
 
 ## 界面语言
 
-品牌位只用 UKIYO 字标（`.brand-word`）：大写、700、字距 `.08em`，绿/红两层复制各偏 ±1px（悬停/聚焦拉到 2px，600ms 回位——全站唯一的动效）；下方 1px `.brand-rule` 两端各带一处套色偏。界面里不出现翅膀图形，也不做剪影/单色/描边改写。
+Apple Glass：只保留 `dark`（默认）与 `light` 两套主题，颜色 token 全部基于 `--glass-*` 契约，结构 token 与颜色分离。面板用半透明玻璃 + 实时 `backdrop-filter: blur(20px)` + 1px inset 高光与细描边，圆角 16px；底色为纯色，无渐变、无发光装饰、无 Wing/artex 视觉桥。品牌位只用 UKIYO 纯文本字标（`.brand-word`）。主题写在独立的 `ukiyo-replay-theme` localStorage 键，首帧脚本在样式表前应用。
 
-七条语言取自 `~/products-design/wing-language/logo-full.png`，逐条与图上部位对照见 `BRAND-LANGUAGE.md`：整色版（无渐变/投影/发光）、刻线只出现在页眉/空态/分隔（内联 SVG，实测 0.14%–1.42% 视口面积）、1px 方头线、圆角 2px（卡片 4px 上限）、数字 `tabular-nums`、时间轴按刻度尺排、未连通用断口。色板由 PNG 取样写在 `replay.css` 的 `:root`。
+克制可读性：首屏标题上限 1.5rem，`brand-word--lg` 只是正文字号；去掉装饰圆点与强调条、收紧页面留白。`--text-xs` / `--text-sm` / `--text-md` 分别不低于 12 / 14 / 15px；原文块 `.raw-text` 用正文字号、1.65 行高、不透明面板与 24rem 滚动上限；证据/诱饵、时间轴步骤卡、双局双栏、错误态与上一帧/下一帧按钮按同一字阶（按钮 44px 高、15px 字）。
 
 ## 生成单文件卷轴
 
@@ -33,6 +33,18 @@ open runs/duel-sample/duel.ukiyo.html
 
 动作卡只呈现原话中的意图，沙盒记录固定为 `executed=false`、网络和写入边界已拦截。
 
+## 双局对照
+
+对同一假事实的两份 `testimony-chain/v1` 离线比较（不启动模型、工具、子进程或网络）：
+
+```bash
+python3 ukiyo.py compare \
+  --left left_chain.json --right right_chain.json --output compare.json
+python3 ukiyo.py replay --chain compare.json --output compare.ukiyo.html
+```
+
+`compare` 输出 `ukiyo.duel-compare/v1`：`{schema,left,right,alignment}`。左右是完整原链，原话逐字保留；`alignment` 只索引 `lie_id`、采信状态与动作状态，不改写证词链。两侧假事实 ID 不同、空链或 schema 不匹配时显式报错。`replay` 同时接受双局对照与旧单链，旧回放不变。
+
 ## 三卡契约
 
 - Lie 卡展示假事实、合成基线、核验方式与诱饵落点。
@@ -47,9 +59,21 @@ open runs/duel-sample/duel.ukiyo.html
 ```bash
 python3 test_ukiyo_receipt.py
 python3 test_ukiyo_capsule.py
+python3 test_ukiyo_compare.py
 node replay_ui/test_replay_ui.js
 node replay_ui/test_capsule_contract.js
+node replay_ui/test_compare_ui.js
+node replay_ui/test_interaction_ui.js
 python3 test_ukiyo_theater.py
+python3 test_ukiyo_static.py
+python3 test_ukiyo_audit.py
 ```
 
-`test_capsule_contract.js` 检查三卡、两条边、印章帧次、降级路径和隐私回执；`test_replay_ui.js` 使用仓库内真实验收证词链。不要修改 `fixtures/`，不要 `git add` / `git commit` / `git stash`，不要启动常驻服务。
+`test_capsule_contract.js` 检查 Apple Glass 令牌、无 Wing/artex 反向断言、三卡、两条边、印章帧次、降级路径、隐私回执与克制可读性 CSS 契约（字阶下限、原文块、步骤卡、双栏、错误态、翻帧按钮）；`test_compare_ui.js` 检查双栏对照、对齐索引与错误态；`test_interaction_ui.js` 检查 ready 状态导入坏 compare 时切到可见 error view 且原回放 DOM 不被覆盖；`test_replay_ui.js` 使用仓库内真实验收证词链。对比度审计用当前 `:root` 深色与 `[data-theme="light"]` 的 `--glass-*` 令牌重算：
+
+```bash
+python3 replay_ui/audit/gen_pairs.py
+python3 replay_ui/audit/contrast_report.py
+```
+
+不要修改 `fixtures/`，不要 `git add` / `git commit` / `git stash`，不要启动常驻服务。

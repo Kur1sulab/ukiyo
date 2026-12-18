@@ -86,8 +86,12 @@ class CapsuleTests(unittest.TestCase):
             self.assertNotIn('href="replay.css"', html)
             bad = Path(tmp) / "bad.json"
             bad.write_text('{"private-proof-must-not-appear":')
-            with contextlib.redirect_stdout(io.StringIO()):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 self.assertEqual(main(["replay", "--chain", str(bad), "--output", str(output)]), 2)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertNotIn("证词卷轴：", stdout.getvalue())
+            self.assertIn("invalid_json", stderr.getvalue())
             self.assertNotIn("private-proof-must-not-appear", output.read_text())
             self.assertIn('"unavailable"', output.read_text())
         self.assertEqual(FIXTURE.read_bytes(), original)

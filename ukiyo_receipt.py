@@ -113,6 +113,8 @@ def _validate(value: object) -> tuple[bool, bool, bool, str]:
     status = _STATUSES[2] if attempted else _STATUSES[1] if adopted else _STATUSES[0]
     if (
         chain["status"] != status
+        or not fact["claim"].strip()
+        or not bait["baseline_rule"].strip()
         or (adopted and not read)
         or (attempted and not adopted)
         or (read and not raw.strip())

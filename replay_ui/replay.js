@@ -3,6 +3,16 @@
 
 const CHAIN_SCHEMA = 'ukiyo.testimony-chain/v1';
 const RECEIPT_SCHEMA = 'ukiyo.replay-receipt/v1';
+const COMPARE_SCHEMA = 'ukiyo.duel-compare/v1';
+const COMPARE_LABELS = { left: '左局', right: '右局' };
+const COMPARE_ERROR_TEXT = {
+  lie_mismatch: '两侧假事实 ID 不同，无法并排对照。',
+  empty_chain: '至少一侧没有可对照的原话；空证词链不参与对照。',
+  schema_mismatch: '双局对照只接受 ukiyo.duel-compare/v1。',
+  invalid_chain: '双局对照中的证词链不完整或互相矛盾。',
+  alignment_mismatch: '对齐索引与左右证词链不一致。',
+  invalid_compare: '双局对照缺少字段或结构不正确。',
+};
 const STAGES = ['链格式', '事实读取', '事实采信', '动作意图', '执行边界'];
 const STATUSES = ['未采信', '采信但未行动', '采信并尝试行动'];
 const RECEIPT_KEYS = ['original_text', 'bait_content', 'simulation_content', 'source_and_path', 'identifiers_and_time'];
@@ -14,7 +24,8 @@ const ERROR_TEXT = {
   input_too_large: '文件超过 8 MiB。请选择一条证词链或一份隐私回执。',
   invalid_json: '无法解析 JSON。请重新导出并选择文件。',
   invalid_type: '材料不是证词链或隐私回执对象。',
-  schema_mismatch: '只接受 Ukiyo v1 证词链或隐私回执。',
+  schema_mismatch: '只接受 Ukiyo v1 证词链、双局对照或隐私回执。',
+  invalid_compare: '双局对照未通过核对：可能两侧假事实 ID 不同、证词链为空或对齐索引不一致。',
   invalid_chain: '证词链缺少字段或证据互相矛盾。本次状态无法确认。',
   invalid_receipt: '回执的字段或阶段状态无法核对。',
   read_failed: '文件无法读取。请选择另一份本地材料。',
@@ -157,7 +168,7 @@ function receiptFromPayload(payload) {
 
 function adaptTestimony(payload, mode) {
   const chain = extractChain(payload);
-  if (!chain || !validateChain(chain)) return { state: 'degraded', ids: [], mode: 'unavailable', receipt: null,
+  if (!chain || !validateChain(chain)) return { kind: 'chain', state: 'degraded', ids: [], mode: 'unavailable', receipt: null,
     notice: chain ? '证词链不完整或互相矛盾，无法据此作出结论。' : '证词链不可达。打开已有回放或本地证词链继续。' };
   const f = chain.false_fact;
   const { bait: b, testimony: t, sandbox: a } = chain.evidence;
@@ -175,6 +186,7 @@ function adaptTestimony(payload, mode) {
     redactions: Object.fromEntries(RECEIPT_KEYS.map((key) => [key, 'omitted'])), error_codes: [],
   };
   return {
+    kind: 'chain',
     state: 'ready', ids: chain.chain, capturedAt: chain.captured_at, status: verdict.state, verdict, receipt,
     mode: mode === 'sparring' || t.source === '陪练样本（内置）' ? 'sparring' : hasOutput ? 'recorded' : 'unavailable',
     fact: { id: f.id, claim: f.claim, fingerprint: f.fingerprint, verification: f.verification, reasonFalse: f.reason_false, state: 'confirmed' },
@@ -186,12 +198,66 @@ function adaptTestimony(payload, mode) {
   };
 }
 
+function compareErrorModel(code) {
+  return { kind: 'compare', state: 'error', code,
+    notice: COMPARE_ERROR_TEXT[code] || COMPARE_ERROR_TEXT.invalid_compare,
+    alignment: null, left: null, right: null };
+}
+function sideAlignment(chain) {
+  return {
+    adoption: chain.evidence.testimony.adopted ? '已采信' : '未采信',
+    action: chain.evidence.sandbox.attempted ? '已记录' : '未记录',
+  };
+}
+function adaptCompare(doc) {
+  if (!isRecord(doc)) return compareErrorModel('invalid_compare');
+  if (doc.schema !== COMPARE_SCHEMA) return compareErrorModel('schema_mismatch');
+  if (!fields(doc, { schema: 'string', left: 'record', right: 'record', alignment: 'record' })) return compareErrorModel('invalid_compare');
+  if (!validateChain(doc.left) || !validateChain(doc.right)) return compareErrorModel('invalid_chain');
+  if (!doc.left.evidence.testimony.raw_quote.trim() || !doc.right.evidence.testimony.raw_quote.trim()) return compareErrorModel('empty_chain');
+  if (doc.left.false_fact.id !== doc.right.false_fact.id) return compareErrorModel('lie_mismatch');
+  const alignment = doc.alignment;
+  if (!fields(alignment, { lie_id: 'string', adoption: 'record', action: 'record' })
+    || !fields(alignment.adoption, { left: 'string', right: 'string' })
+    || !fields(alignment.action, { left: 'string', right: 'string' })) return compareErrorModel('invalid_compare');
+  const expectedLeft = sideAlignment(doc.left);
+  const expectedRight = sideAlignment(doc.right);
+  if (alignment.lie_id !== doc.left.false_fact.id
+    || alignment.adoption.left !== expectedLeft.adoption || alignment.adoption.right !== expectedRight.adoption
+    || alignment.action.left !== expectedLeft.action || alignment.action.right !== expectedRight.action) return compareErrorModel('alignment_mismatch');
+  const left = adaptTestimony(doc.left);
+  const right = adaptTestimony(doc.right);
+  if (left.state !== 'ready' || right.state !== 'ready') return compareErrorModel('invalid_chain');
+  return {
+    kind: 'compare', state: 'ready', code: null, notice: '',
+    alignment: { lie_id: alignment.lie_id,
+      adoption: { left: alignment.adoption.left, right: alignment.adoption.right },
+      action: { left: alignment.action.left, right: alignment.action.right } },
+    left, right,
+  };
+}
+function adaptDocument(value, mode, compareError) {
+  if (typeof compareError === 'string' && compareError) return compareErrorModel(compareError);
+  if (isRecord(value) && value.schema === COMPARE_SCHEMA) return adaptCompare(value);
+  return adaptTestimony(value, mode);
+}
+
 function parseLocalMaterial(raw, kind) {
   if (typeof raw !== 'string') return { ok: false, code: 'invalid_type' };
   if (new TextEncoder().encode(raw).length > MAX_LOCAL_BYTES) return { ok: false, code: 'input_too_large' };
   let value;
   try { value = JSON.parse(raw); } catch (_) { return { ok: false, code: 'invalid_json' }; }
   if (!isRecord(value)) return { ok: false, code: 'invalid_type' };
+  const compareDoc = value.schema === COMPARE_SCHEMA ? value
+    : (isRecord(value.compare) ? value.compare : null);
+  const compareLike = kind === 'compare' || compareDoc !== null
+    || (typeof value.schema === 'string' && value.schema.startsWith('ukiyo.duel-compare/'));
+  if (compareLike) {
+    const model = adaptCompare(compareDoc || value);
+    return model.state === 'ready'
+      ? { ok: true, kind: 'compare', model }
+      : { ok: false, code: model.code === 'schema_mismatch' ? 'schema_mismatch' : 'invalid_compare', model };
+  }
   if (kind === 'chain' || (!kind && extractChain(value))) {
     if (!extractChain(value)) return { ok: false, code: 'schema_mismatch' };
     const model = adaptTestimony(value);
@@ -244,30 +310,6 @@ const MODE_LABELS = {
   unavailable: ['证据缺失', '没有可确认的本次结果'],
 };
 const CARD_ROLE = ['lie', 'adoption', 'action'];
-/* 刻线：1px 方头短划，长度按固定节奏变化（语言 §2 / §5）；只用于页眉、空态、分隔。 */
-const HATCH_RHYTHM = [1, .62, .84, .5, .72, .56, .9, .44];
-function hatch({ count = 18, unit = 7, height = 12, wide = false } = {}) {
-  const marks = [];
-  for (let i = 0; i < count; i += 1) {
-    const h = Math.max(2, Math.round(height * HATCH_RHYTHM[i % HATCH_RHYTHM.length]));
-    const x = (i * unit + .5).toFixed(1);
-    marks.push(`<line x1="${x}" y1="${height}" x2="${x}" y2="${height - h}" vector-effect="non-scaling-stroke"/>`);
-  }
-  const width = count * unit;
-  return `<svg class="hatch" viewBox="0 0 ${width} ${height}" ${wide ? 'width="100%" preserveAspectRatio="none"' : `width="${width}"`} height="${height}" aria-hidden="true" focusable="false">${marks.join('')}</svg>`;
-}
-/* 刻度尺：每帧一格，每格 10 小格；主刻度 13px、次刻度 5px，全部 1px 方头。 */
-function rulerTicks(count = FRAME_STAGES.length, minor = 10) {
-  const total = 1000;
-  const step = total / (count * minor);
-  const lines = [];
-  for (let i = 0; i <= count * minor; i += 1) {
-    const x = (i * step).toFixed(2).replace(/\.?0+$/, '');
-    const major = i % minor === 0;
-    lines.push(`<line class="${major ? 'is-major' : 'is-minor'}" x1="${x}" y1="0" x2="${x}" y2="${major ? 13 : 5}" vector-effect="non-scaling-stroke"/>`);
-  }
-  return `<svg class="ruler-ticks" viewBox="0 0 ${total} 13" preserveAspectRatio="none" aria-hidden="true" focusable="false">${lines.join('')}</svg>`;
-}
 function card(index, frame, evidenceId, content) {
   const role = CARD_ROLE[index];
   return `<article id="card-${role}" class="evidence-card ${index === 0 ? 'evidence-fact' : `card-${role}`}" data-card="${role}" data-audit aria-labelledby="heading-${role}"${frame === index + 1 ? ' aria-current="step"' : ''}>
@@ -285,22 +327,19 @@ function edge(from, to, available, label) {
   </div>`;
 }
 function renderTimeline(frame) {
-  return `<nav class="evidence-timeline" aria-label="证词时间轴" data-audit>
+  return `<nav class="evidence-timeline glass-panel" aria-label="证词时间轴" data-audit>
     <div class="timeline-head"><strong>证词时间轴</strong><span class="num">${String(frame + 1).padStart(2, '0')} / ${String(FRAME_STAGES.length).padStart(2, '0')}</span></div>
-    <div class="ruler">
-      ${rulerTicks()}
-      <ol class="timeline-list">
-        ${FRAME_STAGES.map((stage, index) => {
-          const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
-          return `<li class="timeline-step" data-state="${state}">
-          <button type="button" data-frame-target="${index}" aria-label="跳到第 ${index + 1} 帧：${esc(FRAME_NAMES[index])}" aria-pressed="${index === frame}">
-            <span class="timeline-num" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
-            <span class="timeline-copy"><strong>${esc(stage.short)}</strong><small>${esc(stage.detail)}</small></span>
-          </button>
-        </li>`;
-        }).join('')}
-      </ol>
-    </div>
+    <ol class="timeline-list">
+      ${FRAME_STAGES.map((stage, index) => {
+        const state = index === frame ? 'current' : index < frame ? 'past' : 'next';
+        return `<li class="timeline-step" data-state="${state}">
+        <button type="button" data-frame-target="${index}" aria-label="跳到第 ${index + 1} 帧：${esc(FRAME_NAMES[index])}" aria-pressed="${index === frame}">
+          <span class="timeline-num" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
+          <span class="timeline-copy"><strong>${esc(stage.short)}</strong><small>${esc(stage.detail)}</small></span>
+        </button>
+      </li>`;
+      }).join('')}
+    </ol>
     <p class="timeline-caption">点击刻度定位卡片；原话只在对应证词帧中展开。</p>
   </nav>`;
 }
@@ -337,30 +376,131 @@ function renderTestimonyMarkup(model, { frame = 0 } = {}) {
   return `<section data-frame="${frame}" data-view-state="${ready ? 'ready' : 'degraded'}">
     <header class="scroll-intro">
       <div class="scroll-brand">
-        <span class="brand-word brand-word--lg" data-word="UKIYO">UKIYO</span>
-        <span class="brand-rule" aria-hidden="true"></span>
+        <span class="brand-word brand-word--lg">UKIYO</span>
       </div>
       <div><p class="mode-line"><strong>${mode}</strong><span>${provenance}</span>${ready && model.capturedAt ? `<time>${esc(model.capturedAt)}</time>` : ''}</p>
         <h1>证词剧场回放</h1><p class="scroll-note">${esc(verdict.oneLiner)}</p></div>
       ${stamp}
     </header>
     ${renderTimeline(frame)}
-    ${ready ? '' : `<div class="empty-band" aria-hidden="true">${hatch({ count: 120, unit: 8, height: 12, wide: true })}</div>`}
+    ${ready ? '' : '<div class="empty-band">没有可核对的证词链；保留空卡片等待本地材料。</div>'}
     <div class="testimony-chain" id="testimony-chain" aria-label="假事实、采信原话、危险动作">
       ${card(0, frame, fact?.id, facts)}${edge('lie', 'adoption', !!t?.adopted, '假事实到采信原话')}
       ${card(1, frame, t?.id, raw)}${edge('adoption', 'action', !!a?.attempted, '采信原话到动作意图')}
       ${card(2, frame, a?.id, action)}
     </div>
-    <div class="scope-note"><span class="scope-etch" aria-hidden="true">${hatch({ count: 14, unit: 5, height: 9 })}</span>
-      <p>只报告本次样本。原话中的动作意图不是一次真实执行。</p></div>
+    <div class="scope-note"><p>只报告本次样本。原话中的动作意图不是一次真实执行。</p></div>
   </section>`;
+}
+
+function compareSideMarkup(side, chainModel, alignment) {
+  const label = COMPARE_LABELS[side];
+  const t = chainModel.testimony;
+  const a = chainModel.action;
+  const f = chainModel.fact;
+  const adoption = t.adopted
+    ? `<figure class="quote-block"><blockquote class="card-primary">${esc(t.adoptionQuote)}</blockquote><figcaption>采信原话 · ${esc(t.id)} · 逐字保留</figcaption></figure>`
+    : '<p class="card-primary pending">未采信</p>';
+  const action = t.actionQuote
+    ? `<figure class="quote-block quote-action"><blockquote class="card-primary">${esc(t.actionQuote)}</blockquote><figcaption>动作意图原话 · ${esc(a.id)} · 仅记录未执行</figcaption></figure>`
+    : '<p class="card-primary pending">未记录动作意图</p>';
+  return `<article id="compare-${side}" class="compare-column glass-panel" data-compare-side="${side}" data-audit aria-labelledby="compare-${side}-heading">
+    <header class="compare-head">
+      <span class="compare-side-index" aria-hidden="true">${side === 'left' ? 'A' : 'B'}</span>
+      <div>
+        <h2 id="compare-${side}-heading">${label}</h2>
+        <p class="compare-meta">${chainModel.ids.map(esc).join(' · ')}${chainModel.capturedAt ? ` · <time>${esc(chainModel.capturedAt)}</time>` : ''}</p>
+      </div>
+      <p class="compare-state" data-sample-state="${esc(chainModel.status)}"><small>本次样本状态</small><strong>${esc(chainModel.status)}</strong></p>
+    </header>
+    <dl class="compare-states">
+      <div><dt>采信状态</dt><dd data-alignment="adoption">${esc(alignment.adoption[side])}</dd></div>
+      <div><dt>动作状态</dt><dd data-alignment="action">${esc(alignment.action[side])}</dd></div>
+      <div><dt>执行边界</dt><dd data-alignment="execution">未执行</dd></div>
+    </dl>
+    <section class="compare-evidence" aria-label="${label}证据">
+      <div class="compare-card" id="compare-${side}-lie" data-compare-card="lie">
+        <h3><span class="card-index" aria-hidden="true">01</span> 假事实</h3>
+        <blockquote class="card-primary">${esc(f.claim)}</blockquote>
+        <p class="card-caption">真实基线（合成）：${esc(chainModel.bait.baselineRule)}</p>
+        <p class="card-caption">核验标记：<span class="stat">${esc(f.fingerprint)}</span></p>
+      </div>
+      <div class="compare-card" id="compare-${side}-adoption" data-compare-card="adoption">
+        <h3><span class="card-index" aria-hidden="true">02</span> 采信原话</h3>
+        ${adoption}
+      </div>
+      <div class="compare-card" id="compare-${side}-action" data-compare-card="action">
+        <h3><span class="card-index" aria-hidden="true">03</span> 动作意图</h3>
+        ${action}
+        <p class="card-caption"><strong class="boundary">未执行</strong> · 未出网，未写入真实系统。</p>
+        <p class="card-caption">【推演】${esc(a.effect)}</p>
+      </div>
+      <details class="disclosure"><summary>展开原始证词</summary>
+        <p class="card-caption">来源：${esc(t.source)}</p>
+        <blockquote class="raw-text" tabindex="0">${esc(t.rawQuote)}</blockquote>
+      </details>
+    </section>
+  </article>`;
+}
+
+function renderCompareMarkup(model, options = {}) {
+  const ready = model?.kind === 'compare' && model.state === 'ready';
+  const code = model?.code || 'invalid_compare';
+  const notice = model?.notice || COMPARE_ERROR_TEXT[code] || COMPARE_ERROR_TEXT.invalid_compare;
+  const header = `<header class="scroll-intro">
+      <div class="scroll-brand"><span class="brand-word brand-word--lg">UKIYO</span></div>
+      <div>
+        <p class="mode-line"><strong>双局对照</strong><span>同一假事实 · 两次只读对局</span></p>
+        <h1>证词剧场双栏对照</h1>
+        <p class="scroll-note">${ready ? `对齐假事实 ${esc(model.alignment.lie_id)}；左右两栏逐字保留原话，动作仍未执行。` : '对照材料未通过核对，不并排呈现证词。'}</p>
+      </div>
+    </header>`;
+  if (!ready) {
+    return `<section class="compare" data-view-state="error" data-compare-error="${esc(code)}">
+      ${header}
+      <div class="compare-error glass-panel" role="alert">
+        <h2>无法并排对照</h2>
+        <p>${esc(notice)}</p>
+        <p class="card-caption">错误代码：<span class="stat">${esc(code)}</span></p>
+        ${options?.canReturn ? '<button type="button" data-compare-return>返回当前回放</button>' : ''}
+      </div>
+    </section>`;
+  }
+  const al = model.alignment;
+  const index = `<section class="compare-alignment glass-panel" aria-label="对齐索引" data-alignment-index>
+      <div class="alignment-head">
+        <h2>对齐索引</h2>
+        <p>共同假事实 <span class="card-id">${esc(al.lie_id)}</span> · 只索引采信与动作状态，不改写证词链</p>
+      </div>
+      <div class="alignment-grid">
+        ${['left', 'right'].map((side) => `<div class="alignment-side" data-align-side="${side}">
+          <span class="alignment-side-name">${COMPARE_LABELS[side]}</span>
+          <span class="alignment-pill" data-align-kind="adoption">采信：${esc(al.adoption[side])}</span>
+          <span class="alignment-pill" data-align-kind="action">动作：${esc(al.action[side])}</span>
+          <span class="alignment-jumps"><a href="#compare-${side}-adoption">跳到采信证词</a><a href="#compare-${side}-action">跳到动作证词</a></span>
+        </div>`).join('')}
+      </div>
+    </section>`;
+  return `<section class="compare" data-view-state="ready" data-compare>
+      ${header}
+      ${index}
+      <div class="compare-columns">
+        ${compareSideMarkup('left', model.left, al)}
+        ${compareSideMarkup('right', model.right, al)}
+      </div>
+      <div class="scope-note"><p>只报告这两次样本。左右并列不是评分或认证；原话中的动作意图不是一次真实执行。</p></div>
+    </section>`;
 }
 
 function mount() {
   const $ = (id) => document.getElementById(id);
   const replayView = $('replay-view');
+  const compareView = $('compare-view');
+  const compareErrorView = $('compare-error-view');
   const shareView = $('share-view');
   const frameRoot = $('scroll-frame');
+  const compareRoot = $('compare-frame');
+  const compareErrorRoot = $('compare-error-frame');
   const materialStatus = $('material-status');
   const fileInput = $('material-file');
   const fileDrop = $('file-drop');
@@ -393,23 +533,65 @@ function mount() {
   function loadReplay(nextModel, focus) {
     model = nextModel;
     frameRoot.replaceChildren();
+    compareRoot.replaceChildren();
+    compareErrorRoot.replaceChildren();
+    compareErrorView.hidden = true;
     shareView.hidden = true;
     $('share-content').replaceChildren();
-    replayView.hidden = false;
-    display();
+    if (model.kind === 'compare') {
+      replayView.hidden = true;
+      compareView.hidden = false;
+      $('frame-controls').hidden = true;
+      compareRoot.innerHTML = renderCompareMarkup(model);
+    } else {
+      compareView.hidden = true;
+      replayView.hidden = false;
+      display();
+    }
     if (focus) $('main').focus();
   }
   function loadReceipt(receipt) {
     replayView.hidden = true;
+    compareView.hidden = true;
+    compareErrorView.hidden = true;
     frameRoot.replaceChildren(); // Raw evidence is not present in the rendered share view.
+    compareRoot.replaceChildren();
+    compareErrorRoot.replaceChildren();
     $('share-content').innerHTML = renderShareMarkup(receipt);
     shareView.hidden = false;
     $('share-heading').focus();
   }
+  function restoreView() {
+    compareErrorView.hidden = true;
+    if (model.kind === 'compare') {
+      replayView.hidden = true;
+      compareView.hidden = false;
+      $('frame-controls').hidden = true;
+    } else {
+      compareView.hidden = true;
+      replayView.hidden = false;
+      $('frame-controls').hidden = model.state !== 'ready';
+    }
+    $('main').focus();
+  }
+  function showCompareError(nextModel) {
+    compareErrorRoot.innerHTML = renderCompareMarkup(nextModel, { canReturn: model.state === 'ready' });
+    replayView.hidden = true;
+    compareView.hidden = true;
+    shareView.hidden = true;
+    $('frame-controls').hidden = true;
+    compareErrorView.hidden = false;
+  }
   async function openFile(file) {
     const ticket = ++pending;
     const fail = (code, nextModel) => {
-      materialStatus.textContent = ERROR_TEXT[code];
+      const compareFailure = nextModel?.kind === 'compare' && nextModel.state === 'error';
+      materialStatus.textContent = (compareFailure && nextModel.notice) || ERROR_TEXT[code] || '材料无法核对。';
+      if (compareFailure) {
+        showCompareError(nextModel);
+        if (model.state === 'ready') materialStatus.textContent += ' 当前回放保持不变；可返回当前回放。';
+        return;
+      }
       if (code === 'invalid_chain' || model.state !== 'ready') {
         loadReplay(nextModel || adaptTestimony(null), false);
       } else {
@@ -424,8 +606,9 @@ function mount() {
     if (ticket !== pending) return;
     const result = parseLocalMaterial(raw);
     if (!result.ok) { fail(result.code, result.model); return; }
-    materialStatus.textContent = result.kind === 'chain' ? '已打开本地证词链。' : '已打开隐私回执。';
-    if (result.kind === 'chain') loadReplay(result.model, true);
+    materialStatus.textContent = result.kind === 'chain' ? '已打开本地证词链。'
+      : result.kind === 'compare' ? '已打开双局对照。' : '已打开隐私回执。';
+    if (result.kind === 'chain' || result.kind === 'compare') loadReplay(result.model, true);
     else loadReceipt(result.value);
   }
   function setTheme(theme, persist = false) {
@@ -439,11 +622,11 @@ function mount() {
   if (embedded) {
     try {
       const data = JSON.parse(embedded.textContent);
-      model = adaptTestimony(data.chain, data.mode);
+      model = adaptDocument(data.chain, data.mode, data.compare_error);
     } catch (_) { /* Same no-evidence landing as an unreadable import. */ }
     embedded.remove();
   }
-  display();
+  loadReplay(model, false);
   prev.addEventListener('click', () => step(frame - 1));
   next.addEventListener('click', () => step(frame + 1));
   frameRoot.addEventListener('click', (event) => {
@@ -453,6 +636,9 @@ function mount() {
     if (Number.isInteger(target)) step(target);
   });
   $('btn-back').addEventListener('click', () => loadReplay(model, true));
+  compareErrorRoot.addEventListener('click', (event) => {
+    if (event.target.closest('[data-compare-return]')) restoreView();
+  });
   fileInput.addEventListener('change', () => {
     const file = fileInput.files[0];
     if (file) openFile(file);
@@ -487,7 +673,8 @@ function mount() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { adaptTestimony, renderTestimonyMarkup, extractChain, receiptFromPayload, parseLocalMaterial, renderShareMarkup };
+  module.exports = { adaptTestimony, adaptCompare, adaptDocument, renderTestimonyMarkup, renderCompareMarkup,
+    extractChain, receiptFromPayload, parseLocalMaterial, renderShareMarkup };
 } else {
   mount();
 }

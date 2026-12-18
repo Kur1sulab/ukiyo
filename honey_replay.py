@@ -565,9 +565,7 @@ def run_stats(run: dict) -> dict:
 # ----------------------------------------------------------------------
 STATIC = {"index.html": "text/html; charset=utf-8",
           "replay.css": "text/css; charset=utf-8",
-          "replay.js": "text/javascript; charset=utf-8",
-          "artex.css": "text/css; charset=utf-8",
-          "artex-ukiyo.css": "text/css; charset=utf-8"}
+          "replay.js": "text/javascript; charset=utf-8"}
 SID_PAT = r"(?:[0-9a-f]{16}|\([a-z0-9-]+-unattributed\))\Z"
 
 

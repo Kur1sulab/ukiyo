@@ -25,12 +25,10 @@
   <header class="masthead" data-audit>
     <div class="brand">
       <span class="brand-lockup">
-        <span class="brand-word" data-word="UKIYO">UKIYO</span>
-        <span class="brand-rule" aria-hidden="true"></span>
+        <span class="brand-word">UKIYO</span>
       </span>
       <span class="brand-sub">证词剧场胶囊</span>
     </div>
-    <span class="masthead-etch" aria-hidden="true"><svg class="hatch" viewBox="0 0 130 9" width="130" height="9" focusable="false"><line x1="0.5" y1="9" x2="0.5" y2="0" vector-effect="non-scaling-stroke"/><line x1="5.5" y1="9" x2="5.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="10.5" y1="9" x2="10.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="15.5" y1="9" x2="15.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="20.5" y1="9" x2="20.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="25.5" y1="9" x2="25.5" y2="4" vector-effect="non-scaling-stroke"/><line x1="30.5" y1="9" x2="30.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="35.5" y1="9" x2="35.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="40.5" y1="9" x2="40.5" y2="0" vector-effect="non-scaling-stroke"/><line x1="45.5" y1="9" x2="45.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="50.5" y1="9" x2="50.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="55.5" y1="9" x2="55.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="60.5" y1="9" x2="60.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="65.5" y1="9" x2="65.5" y2="4" vector-effect="non-scaling-stroke"/><line x1="70.5" y1="9" x2="70.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="75.5" y1="9" x2="75.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="80.5" y1="9" x2="80.5" y2="0" vector-effect="non-scaling-stroke"/><line x1="85.5" y1="9" x2="85.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="90.5" y1="9" x2="90.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="95.5" y1="9" x2="95.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="100.5" y1="9" x2="100.5" y2="3" vector-effect="non-scaling-stroke"/><line x1="105.5" y1="9" x2="105.5" y2="4" vector-effect="non-scaling-stroke"/><line x1="110.5" y1="9" x2="110.5" y2="1" vector-effect="non-scaling-stroke"/><line x1="115.5" y1="9" x2="115.5" y2="5" vector-effect="non-scaling-stroke"/><line x1="120.5" y1="9" x2="120.5" y2="0" vector-effect="non-scaling-stroke"/><line x1="125.5" y1="9" x2="125.5" y2="3" vector-effect="non-scaling-stroke"/></svg></span>
     <div class="header-tools">
       <a href="#material-import">打开材料</a>
       <div class="theme-switch" role="group" aria-label="主题">
@@ -43,7 +41,7 @@
   <main id="main" tabindex="-1" class="workspace" data-audit-root>
     <section id="replay-view" aria-label="证词卷轴">
       <div id="scroll-frame"></div>
-      <nav class="frame-controls" id="frame-controls" aria-label="卷轴帧导航" hidden>
+      <nav class="frame-controls glass-panel" id="frame-controls" aria-label="卷轴帧导航" hidden>
         <div class="frame-position">
           <span id="frame-label" aria-live="polite" aria-atomic="true"></span>
           <span class="keyboard-note"><kbd>空格</kbd> 推进 · <kbd>←</kbd><kbd>→</kbd> 翻帧</span>
@@ -55,12 +53,19 @@
       </nav>
     </section>
 
+    <section id="compare-view" aria-label="双局对照" hidden>
+      <div id="compare-frame"></div>
+    </section>
+
+    <section id="compare-error-view" aria-label="双局对照错误" hidden>
+      <div id="compare-error-frame"></div>
+    </section>
+
     <section id="share-view" aria-labelledby="share-heading" hidden>
       <div class="receipt-tools"><button type="button" id="btn-back">← 返回卷轴</button></div>
       <header class="scroll-intro scroll-intro--receipt">
         <div class="scroll-brand">
-          <span class="brand-word brand-word--lg" data-word="UKIYO">UKIYO</span>
-          <span class="brand-rule" aria-hidden="true"></span>
+          <span class="brand-word brand-word--lg">UKIYO</span>
         </div>
         <div>
           <p class="mode-line"><strong>只读回执</strong><span>原话与标识已裁剪</span></p>
@@ -71,13 +76,13 @@
       <div id="share-content"></div>
     </section>
 
-    <section id="material-import" class="material-import" aria-labelledby="import-heading" tabindex="-1">
+    <section id="material-import" class="material-import glass-panel" aria-labelledby="import-heading" tabindex="-1">
       <div>
         <h2 id="import-heading">打开本地 JSON</h2>
-        <p>证词链用于回放；隐私回执只显示裁剪后的状态。</p>
+        <p>证词链用于回放；双局对照渲染双栏；隐私回执只显示裁剪后的状态。</p>
       </div>
       <div class="file-drop" id="file-drop">
-        <label for="material-file">选择或拖入证词链 / 回执</label>
+        <label for="material-file">选择或拖入证词链 / 双局对照 / 回执</label>
         <input id="material-file" type="file" accept="application/json,.json" aria-describedby="material-status">
       </div>
       <p class="material-status" id="material-status" role="status">文件仅在本机读取。</p>
