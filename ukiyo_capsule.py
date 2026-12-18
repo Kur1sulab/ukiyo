@@ -6,18 +6,34 @@ import re
 import sys
 from pathlib import Path
 
+from ukiyo import (
+    CompareError,
+    _COMPARE_SCHEMA,
+    _compare_message,
+    _paths_alias,
+    validate_duel_compare,
+)
 from ukiyo_receipt import _ReceiptError, _load_chain, _validate
 
 
 _UI = Path(__file__).resolve().parent / "replay_ui"
 
 
-def write_scroll(output: Path, chain: dict | None, *, mode: str = "recorded") -> None:
+def write_scroll(
+    output: Path,
+    chain: dict | None,
+    *,
+    mode: str = "recorded",
+    compare_error: str | None = None,
+) -> None:
     """Inline the viewer and its data, keeping imported text inert in HTML."""
     shell = (_UI / "index.html").read_text(encoding="utf-8")
     css = (_UI / "replay.css").read_text(encoding="utf-8")
     script = (_UI / "replay.js").read_text(encoding="utf-8")
-    payload = json.dumps({"mode": mode, "chain": chain}, ensure_ascii=False)
+    payload_value: dict[str, object] = {"mode": mode, "chain": chain}
+    if compare_error is not None:
+        payload_value = {"mode": "compare", "chain": None, "compare_error": compare_error}
+    payload = json.dumps(payload_value, ensure_ascii=False)
     payload = payload.translate({ord("<"): r"\u003c", ord(">"): r"\u003e", ord("&"): r"\u0026"})
     shell = shell.replace('<link rel="stylesheet" href="replay.css">', lambda_placeholder := f"<style>\n{css}\n</style>", 1)
     # Escape the literal end tag in first-party JS, as required by HTML's raw-text parser.
@@ -32,28 +48,56 @@ def write_scroll(output: Path, chain: dict | None, *, mode: str = "recorded") ->
 def cmd_replay(path: str, output: str) -> int:
     source = Path(path).expanduser()
     destination = Path(output).expanduser()
-    try:
-        if source.resolve() == destination.resolve() or (
-            source.exists() and destination.exists() and source.samefile(destination)
-        ):
-            print("卷轴目标不能覆盖输入证词链。", file=sys.stderr)
-            return 2
-        chain = _load_chain(str(source))
-        _validate(chain)
-    except _ReceiptError:
-        chain = None
-    except OSError:
-        print("无法读取卷轴的输入或目标位置。", file=sys.stderr)
+    document: dict | None = None
+    compare_error: str | None = None
+    error_code = "input_unavailable"
+    out_mode = "unavailable"
+    if _paths_alias(destination, source):
+        print("卷轴目标不能覆盖输入证词链。", file=sys.stderr)
         return 2
+    try:
+        value = _load_chain(str(source))
+    except _ReceiptError as exc:
+        value = None
+        error_code = str(exc)
+
+    if isinstance(value, dict) and value.get("schema") == _COMPARE_SCHEMA:
+        out_mode = "compare"
+        try:
+            validate_duel_compare(value)
+        except CompareError as exc:
+            compare_error = error_code = exc.code
+        else:
+            document = value
+    elif isinstance(value, dict) and str(value.get("schema", "")).startswith("ukiyo.duel-compare/"):
+        out_mode = "compare"
+        compare_error = error_code = "schema_mismatch"
+    elif value is not None:
+        try:
+            _validate(value)
+        except _ReceiptError as exc:
+            document = None
+            error_code = str(exc)
+        else:
+            document = value
+            out_mode = "recorded"
+    if document is None and compare_error is None:
+        out_mode = "unavailable"
 
     try:
-        write_scroll(destination, chain, mode="recorded" if chain is not None else "unavailable")
+        write_scroll(destination, document, mode=out_mode, compare_error=compare_error)
     except OSError:
         print("无法写入卷轴文件。", file=sys.stderr)
         return 2
-    print(f"证词卷轴：{destination}")
-    if chain is None:
-        print("本次样本状态：无法确认（没有通过核对的证词链）")
+    if compare_error is not None:
+        print(f"无法回放双局对照：{_compare_message(compare_error)}（{compare_error}）。", file=sys.stderr)
         return 2
-    print("来源：本地证词链 · 回放")
+    if document is None:
+        print(f"无法回放证词链：输入未通过核对（{error_code}）。", file=sys.stderr)
+        return 2
+    print(f"证词卷轴：{destination}")
+    if out_mode == "compare":
+        print("来源：本地双局对照 · 只读回放")
+    else:
+        print("来源：本地证词链 · 回放")
     return 0

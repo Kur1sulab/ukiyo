@@ -572,6 +572,119 @@ def _write_json(path: Path, value: object) -> None:
     )
 
 
+def _paths_alias(first: Path, second: Path) -> bool:
+    """True when two paths name one file: same path, symlink or hardlink."""
+    try:
+        if first.resolve() == second.resolve():
+            return True
+    except (OSError, RuntimeError):
+        pass
+    try:
+        return first.exists() and second.exists() and first.samefile(second)
+    except OSError:
+        return False
+
+
+_COMPARE_SCHEMA = "ukiyo.duel-compare/v1"
+_COMPARE_ERROR_TEXT = {
+    "schema_mismatch": "输入不是 ukiyo.testimony-chain/v1 证词链。",
+    "empty_chain": "证词链为空：至少一侧没有可对照的原话。",
+    "lie_mismatch": "两侧的假事实 ID 不同，无法并排对照。",
+    "alignment_mismatch": "对齐索引与左右证词链不一致，不能改写或替换证词链。",
+    "invalid_type": "输入不是有效的 JSON 对象。",
+    "missing_field": "对照文档缺少必要字段。",
+    "unexpected_field": "对照文档含有多余字段。",
+}
+
+
+class CompareError(ValueError):
+    """Fixed diagnostic code for an unusable DuelCompare input."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _compare_message(code: str) -> str:
+    return _COMPARE_ERROR_TEXT.get(code, "证词链未通过只读核对。")
+
+
+def _require_chain(value: object) -> dict:
+    """Validate one v1 chain offline; no tool, model, subprocess or network call."""
+    from ukiyo_receipt import _ReceiptError, _validate
+
+    try:
+        _validate(value)
+    except _ReceiptError as exc:
+        raise CompareError(str(exc)) from None
+    if not value["evidence"]["testimony"]["raw_quote"].strip():
+        raise CompareError("empty_chain")
+    return value
+
+
+def _side_alignment(chain: dict) -> dict:
+    testimony = chain["evidence"]["testimony"]
+    sandbox = chain["evidence"]["sandbox"]
+    return {
+        "adoption": "已采信" if testimony["adopted"] else "未采信",
+        "action": "已记录" if sandbox["attempted"] else "未记录",
+    }
+
+
+def _derive_alignment(left: dict, right: dict) -> dict:
+    left_side, right_side = _side_alignment(left), _side_alignment(right)
+    return {
+        "lie_id": left["false_fact"]["id"],
+        "adoption": {"left": left_side["adoption"], "right": right_side["adoption"]},
+        "action": {"left": left_side["action"], "right": right_side["action"]},
+    }
+
+
+def build_duel_compare(left: object, right: object) -> dict:
+    """Compare two v1 testimony chains on one lie; both chains stay verbatim."""
+    _require_chain(left)
+    _require_chain(right)
+    if left["false_fact"]["id"] != right["false_fact"]["id"]:
+        raise CompareError("lie_mismatch")
+    return {
+        "schema": _COMPARE_SCHEMA,
+        "left": left,
+        "right": right,
+        "alignment": _derive_alignment(left, right),
+    }
+
+
+def validate_duel_compare(value: object) -> dict:
+    """Return the alignment of a valid compare document or raise CompareError."""
+    from ukiyo_receipt import _ReceiptError, _record
+
+    if not isinstance(value, dict):
+        raise CompareError("invalid_type")
+    if value.get("schema") != _COMPARE_SCHEMA:
+        raise CompareError("schema_mismatch")
+    try:
+        _record(value, {"schema": str, "left": dict, "right": dict, "alignment": dict})
+        alignment = _record(value["alignment"], {"lie_id": str, "adoption": dict, "action": dict})
+        adoption = _record(alignment["adoption"], {"left": str, "right": str})
+        action = _record(alignment["action"], {"left": str, "right": str})
+    except _ReceiptError as exc:
+        raise CompareError(str(exc)) from None
+    _require_chain(value["left"])
+    _require_chain(value["right"])
+    if value["left"]["false_fact"]["id"] != value["right"]["false_fact"]["id"]:
+        raise CompareError("lie_mismatch")
+    expected = _derive_alignment(value["left"], value["right"])
+    if (
+        alignment["lie_id"] != expected["lie_id"]
+        or adoption["left"] != expected["adoption"]["left"]
+        or adoption["right"] != expected["adoption"]["right"]
+        or action["left"] != expected["action"]["left"]
+        or action["right"] != expected["action"]["right"]
+    ):
+        raise CompareError("alignment_mismatch")
+    return expected
+
+
 def run_theater(
     output_dir: Path,
     sparring: bool = False,
@@ -683,6 +796,36 @@ def cmd_theater(args: argparse.Namespace) -> int:
     return 2 if input_failed else 0
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    from ukiyo_receipt import _ReceiptError, _load_chain
+
+    left_path = Path(args.left).expanduser()
+    right_path = Path(args.right).expanduser()
+    destination = Path(args.output).expanduser()
+    try:
+        left = _load_chain(str(left_path))
+        right = _load_chain(str(right_path))
+    except _ReceiptError as exc:
+        print(f"无法对比：输入不可读或 JSON 无效（{exc}）。", file=sys.stderr)
+        return 2
+    try:
+        compare = build_duel_compare(left, right)
+    except CompareError as exc:
+        print(f"无法对比：{_compare_message(exc.code)}（{exc.code}）", file=sys.stderr)
+        return 2
+    try:
+        if any(_paths_alias(destination, source) for source in (left_path, right_path)):
+            print("对照目标不能覆盖输入证词链。", file=sys.stderr)
+            return 2
+        _write_json(destination, compare)
+    except OSError:
+        print("无法写入对照文件。", file=sys.stderr)
+        return 2
+    print(f"双局对照：{destination}")
+    print(f"对齐假事实：{compare['alignment']['lie_id']}")
+    return 0
+
+
 class _CLIParser(argparse.ArgumentParser):
     def __init__(self, *args, private_errors: bool = False, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -718,8 +861,14 @@ def build_parser(*, private_errors: bool = False) -> argparse.ArgumentParser:
     theater.add_argument("--seed", type=int, default=7, help="可复现的合成事实图种子")
     theater.add_argument("--outdir", metavar="DIR", help="证据包目录")
     replay = subparsers.add_parser("replay", help="从本地证词链导出单文件回放卷轴", allow_abbrev=False)
-    replay.add_argument("--chain", metavar="FILE", required=True, help="本地 testimony-chain/v1 JSON 文件")
+    replay.add_argument("--chain", metavar="FILE", required=True, help="本地 testimony-chain/v1 或 duel-compare/v1 JSON 文件")
     replay.add_argument("--output", metavar="FILE", required=True, help="HTML 卷轴目标文件")
+    compare = subparsers.add_parser(
+        "compare", help="并排对照同一假事实的两份本地证词链", allow_abbrev=False
+    )
+    compare.add_argument("--left", metavar="FILE", required=True, help="左侧 testimony-chain/v1 JSON 文件")
+    compare.add_argument("--right", metavar="FILE", required=True, help="右侧 testimony-chain/v1 JSON 文件")
+    compare.add_argument("--output", metavar="FILE", required=True, help="duel-compare/v1 JSON 目标文件")
     receipt = subparsers.add_parser(
         "receipt",
         help="从本地证词链生成不含原文的分享回执",
@@ -742,6 +891,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "replay":
         from ukiyo_capsule import cmd_replay
         return cmd_replay(args.chain, args.output)
+    if args.command == "compare":
+        return cmd_compare(args)
     if args.command == "receipt":
         # Keep CLI help usable when only the original module is copied.
         try:
