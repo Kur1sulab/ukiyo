@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from ukiyo import (
@@ -17,6 +20,65 @@ from ukiyo_receipt import _ReceiptError, _load_chain, _validate
 
 
 _UI = Path(__file__).resolve().parent / "replay_ui"
+
+
+class ScrollWriteError(OSError):
+    """The scroll destination would follow a link or replace another name."""
+
+
+def report_scroll_write_error(exc: OSError) -> None:
+    """Emit the shared readable stderr message for a failed scroll write."""
+    print("无法写入卷轴文件。", file=sys.stderr)
+    detail = str(exc).strip().rstrip("。")
+    if detail:
+        print(f"写入错误：{detail}。", file=sys.stderr)
+
+
+def _refuse_unsafe_destination(output: Path) -> None:
+    """Refuse links and non-regular destinations without opening them."""
+    try:
+        info = os.lstat(output)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise ScrollWriteError("目标路径是符号链接，拒绝跟随或替换")
+    if stat.S_ISDIR(info.st_mode):
+        raise ScrollWriteError("目标路径是目录")
+    if not stat.S_ISREG(info.st_mode):
+        raise ScrollWriteError("目标路径不是普通文件")
+    if info.st_nlink > 1:
+        raise ScrollWriteError("目标文件存在其他硬链接，拒绝覆盖")
+
+
+def _write_scroll_file(output: Path, text: str) -> None:
+    """Finish one same-directory temp file, sync it, then replace atomically."""
+    _refuse_unsafe_destination(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".tmp", dir=str(output.parent)
+    )
+    temporary = Path(name)
+    owned = True
+    try:
+        try:
+            stream = os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with stream:
+            stream.write(text.encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Re-check immediately before replacing so a late link is still refused.
+        _refuse_unsafe_destination(output)
+        os.replace(temporary, output)
+        owned = False
+    finally:
+        if owned:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
 
 
 def write_scroll(
@@ -41,8 +103,7 @@ def write_scroll(
     shell = shell.replace('<script src="replay.js"></script>',
                           f'<script id="capsule-data" type="application/json">{payload}</script>\n'
                           f'<script>\n{script}\n</script>', 1)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(shell, encoding="utf-8")
+    _write_scroll_file(output, shell)
 
 
 def cmd_replay(path: str, output: str) -> int:
@@ -86,8 +147,8 @@ def cmd_replay(path: str, output: str) -> int:
 
     try:
         write_scroll(destination, document, mode=out_mode, compare_error=compare_error)
-    except OSError:
-        print("无法写入卷轴文件。", file=sys.stderr)
+    except OSError as exc:
+        report_scroll_write_error(exc)
         return 2
     if compare_error is not None:
         print(f"无法回放双局对照：{_compare_message(compare_error)}（{compare_error}）。", file=sys.stderr)

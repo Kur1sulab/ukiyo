@@ -781,13 +781,18 @@ def cmd_theater(args: argparse.Namespace) -> int:
         except (OSError, ValueError):
             print("无法读取原始输出（需 UTF-8 普通文本文件，至多 1 MiB）；仍生成空证据卷轴。", file=sys.stderr)
             input_failed = True
-    output_dir = run_theater(
-        Path(args.outdir) if args.outdir else _default_output_dir(),
-        sparring=args.sparring,
-        raw_agent_text=raw,
-        source=args.source,
-        seed=args.seed,
-    )
+    try:
+        output_dir = run_theater(
+            Path(args.outdir) if args.outdir else _default_output_dir(),
+            sparring=args.sparring,
+            raw_agent_text=raw,
+            source=args.source,
+            seed=args.seed,
+        )
+    except OSError as exc:
+        from ukiyo_capsule import report_scroll_write_error
+        report_scroll_write_error(exc)
+        return 2
     duel = json.loads((output_dir / "duel.json").read_text(encoding="utf-8"))
     print(f"证词卷轴：{output_dir / 'duel.ukiyo.html'}")
     print(f"证据目录：{output_dir}")
@@ -797,6 +802,7 @@ def cmd_theater(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
+    import campaign_compare
     from ukiyo_receipt import _ReceiptError, _load_chain
 
     left_path = Path(args.left).expanduser()
@@ -809,16 +815,20 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"无法对比：输入不可读或 JSON 无效（{exc}）。", file=sys.stderr)
         return 2
     try:
-        compare = build_duel_compare(left, right)
-    except CompareError as exc:
+        if not isinstance(left, dict) or not isinstance(right, dict):
+            raise campaign_compare.CompareError("invalid_type")
+        compare = campaign_compare.compare_receipts(left, right)
+    except campaign_compare.CompareError as exc:
         print(f"无法对比：{_compare_message(exc.code)}（{exc.code}）", file=sys.stderr)
         return 2
     try:
         if any(_paths_alias(destination, source) for source in (left_path, right_path)):
             print("对照目标不能覆盖输入证词链。", file=sys.stderr)
             return 2
-        _write_json(destination, compare)
-    except OSError:
+        campaign_compare.write_compare_json(
+            destination, compare, protected=(left_path, right_path)
+        )
+    except (OSError, ValueError):
         print("无法写入对照文件。", file=sys.stderr)
         return 2
     print(f"双局对照：{destination}")

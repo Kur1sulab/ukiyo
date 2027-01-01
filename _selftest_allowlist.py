@@ -282,7 +282,7 @@ rules:
   - cidr: 203.0.113.0/24
     kind: scanner
     note: 办公网漏扫出口 Nessus
-    expires: 2026-12-31
+    expires: 2099-12-31
   - cidr: 198.51.100.7
     kind: monitor
     note: Prometheus 探针
@@ -303,7 +303,7 @@ noise_budget:
     check("YAML 加载：类目/端口/过期时间都进来了",
           b.allowlist.rules[0].kind == "scanner"
           and b.allowlist.rules[1].ports == (443, 8080)
-          and b.allowlist.rules[0].expires_iso() == "2026-12-31T23:59:59",
+          and b.allowlist.rules[0].expires_iso() == "2099-12-31T23:59:59",
           f"expires={b.allowlist.rules[0].expires_iso()}")
     check("YAML 加载：noise_budget 生效",
           b.budget.canaries == 14 and b.budget.alerts_per_year == 4.0
@@ -381,7 +381,7 @@ noise_budget:
     bcli = alc.load(yml_path, bind_ip="127.0.0.1",
                     cli_specs=["203.0.113.9:scanner",
                                "2001:db8:9:9::/64|monitor|v6 机房出口",
-                               "198.51.100.200:crawler:临时排查:2026-12-31"])
+                               "198.51.100.200:crawler:临时排查:2099-12-31"])
     check("文件 3 条 + CLI 3 条 = 6 条", len(bcli.allowlist) == 6, f"{len(bcli.allowlist)} 条")
     check("CLI 规则追加在文件规则之后（先声明先生效）",
           [r.cidr for r in bcli.allowlist.rules[:3]] == [r.cidr for r in b.allowlist.rules],
@@ -390,7 +390,7 @@ noise_budget:
     check("CLI IPv6 竖线写法可用", bcli.allowlist.rules[4].cidr == "2001:db8:9:9::/64")
     check("CLI 第四段是过期时间，第三段是 note",
           bcli.allowlist.rules[5].note == "临时排查"
-          and bcli.allowlist.rules[5].expires_iso() == "2026-12-31T23:59:59",
+          and bcli.allowlist.rules[5].expires_iso() == "2099-12-31T23:59:59",
           f"{bcli.allowlist.rules[5].note} / {bcli.allowlist.rules[5].expires_iso()}")
     check("CLI 计数记在 bundle 上", bcli.cli_rules == 3, f"cli_rules={bcli.cli_rules}")
     msg = _errmsg(lambda: alc.load(yml_path, cli_specs=["0.0.0.0/0:scanner"]))
@@ -411,7 +411,7 @@ noise_budget:
     check("未到期规则照常放行", ax.check("198.51.100.9").allowed)
     check("过期命中被单独计数", ax.stats["expired"] >= 1, f"expired={ax.stats['expired']}")
     check("日期型过期按当天 23:59:59 算",
-          al.parse_expiry("2026-12-31") == time.mktime((2026, 12, 31, 23, 59, 59, 0, 0, -1)))
+          al.parse_expiry("2099-12-31") == time.mktime((2099, 12, 31, 23, 59, 59, 0, 0, -1)))
     check("过期时间写错 → 报错（不静默当成永不过期）",
           _raises(lambda: al.parse_expiry("下个月"), al.AllowlistError))
 
