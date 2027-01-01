@@ -424,6 +424,8 @@ def make_handler(hp: Honeypot):
                 raw = body.encode("utf-8")
             else:
                 raw = body
+            # 代价账本：本次响应的字节数（_log 写进 http 事件的 bytes 字段）
+            self._sent_bytes = len(raw)
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
@@ -446,7 +448,8 @@ def make_handler(hp: Honeypot):
             extra = {"allowlisted": self._allow.kind} if self._allow is not None else {}
             hp.ledger.log(kind="http", session=s.id, ip=self._client_ip(),
                           method=self.command, path=self.path, status=status,
-                          note=note, cls=s.cls, score=s.score, depth=s.depth, **extra)
+                          note=note, cls=s.cls, score=s.score, depth=s.depth,
+                          bytes=getattr(self, "_sent_bytes", 0), **extra)
 
         # ---------------- 入口 ----------------
         def do_GET(self):
@@ -459,6 +462,7 @@ def make_handler(hp: Honeypot):
             self._dispatch("HEAD")
 
         def _dispatch(self, method: str):
+            self._sent_bytes = 0          # 代价账本：每个请求先归零，_send 时填
             # ===== 前置 allowlist：在 _session()（内含 honey_detect.classify）之前 =====
             self._allow = hp.gate_request(self._client_ip(), hp.http_port,
                                           self.headers.get("User-Agent", ""),
